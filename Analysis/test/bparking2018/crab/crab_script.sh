@@ -20,8 +20,9 @@
 #     stops here instead of the inspector stopping later. For MC it must NOT be
 #     given (the inspector refuses a mask with --mc).
 #
-# Locality scheduling is ON (Data.ignoreLocality not set), so the global
-# redirector below resolves to the local xrootd door -> LAN read.
+# With locality scheduling (Data.ignoreLocality not set) the global redirector
+# below resolves to the local xrootd door -> LAN read; with ignoreLocality the
+# same redirector reads the input over the WAN (AAA).
 
 set -o pipefail
 
@@ -71,26 +72,35 @@ fi
 
 # --- say plainly whether the imports resolve, BEFORE the event loop ----------
 echo ">>> import check:"
-python3 -c "
-import Bmmm.Analysis.JpsiTkBParking2018Inspector, Bmmm.Analysis.JpsiTkCandidate
-import particle, uproot, numpy, scipy
-print('    all imports OK')
-" || { echo ">>> FATAL: imports failed, aborting job $1"; ls -la; exit 1; }
-
 # --- KEY=value arguments from JobType.scriptArgs -----------------------------
+# INSPECTOR / MODULE select the ntuplizer; the defaults are the J/psi + track
+# ones, so the J/psi + track submitters run exactly as before. The Bs -> J/psi
+# phi submitter passes INSPECTOR=inspector_jpsi_phi_bparking2018.py
+# MODULE=JpsiPhiBParking2018Inspector OUTNAME=jpsi_phi_ntuple.
 OUTNAME="jpsi_tk_ntuple"
+INSPECTOR="inspector_jpsi_tk_bparking2018.py"
+MODULE="JpsiTkBParking2018Inspector"
 LUMIMASK=""
 IS_MC=0
 EXTRA_FLAGS=""
 for arg in "$@"; do
     case "${arg}" in
         OUTNAME=*)     OUTNAME="${arg#*=}" ;;
+        INSPECTOR=*)   INSPECTOR="${arg#*=}" ;;
+        MODULE=*)      MODULE="${arg#*=}" ;;
         LUMIMASK=*)    LUMIMASK="${arg#*=}" ;;
         MC=1)          IS_MC=1 ; EXTRA_FLAGS="${EXTRA_FLAGS} --mc" ;;
         SAVENONTRIG=1) EXTRA_FLAGS="${EXTRA_FLAGS} --savenontrig" ;;
     esac
 done
 echo ">>> output basename: ${OUTNAME}"
+echo ">>> inspector      : ${INSPECTOR} (Bmmm.Analysis.${MODULE})"
+
+python3 -c "
+import Bmmm.Analysis.${MODULE}
+import particle, uproot, numpy, scipy
+print('    all imports OK')
+" || { echo ">>> FATAL: imports failed, aborting job $1"; ls -la; exit 1; }
 
 if [ "${IS_MC}" -eq 1 ]; then
     # simulation: no certification. A mask here is a submitter bug.
@@ -152,7 +162,7 @@ PYEOF
 
 echo ">>> launching inspector ..."
 # -u: unbuffered, so a crash traceback is fully flushed to the job log
-python3 -u inspector_jpsi_tk_bparking2018.py \
+python3 -u "${INSPECTOR}" \
     --inputFiles="${INFILES}" \
     --filename="${OUTNAME}" \
     --destination=. \
