@@ -15,9 +15,11 @@
 #   m(J/psi K K) (J/psi-mass-constrained) in [4.90, 5.90] GeV
 
 from copy import copy
-from Bmmm.Analysis.JpsiChargedCuts import cuts
+from Bmmm.Analysis.JpsiChargedCuts import cuts as _shared_cuts
 
-cuts['jpsi_phi'] = copy(cuts['rjpsi'])
+# a NEW dict: importing this module must not touch the shared cuts dict that the
+# Run 3 ntuplizers (J/psi mu, J/psi + track) read
+cuts = {'jpsi_phi': copy(_shared_cuts['rjpsi'])}
 
 # ---- J/psi --------------------------------------------------------------------
 cuts['jpsi_phi']['jpsi_mass_window'] = 0.15   # [GeV] |m(mu mu) - m(J/psi)|
