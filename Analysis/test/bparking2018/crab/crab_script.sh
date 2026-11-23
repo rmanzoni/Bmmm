@@ -22,7 +22,8 @@
 #
 # With locality scheduling (Data.ignoreLocality not set) the global redirector
 # below resolves to the local xrootd door -> LAN read; with ignoreLocality the
-# same redirector reads the input over the WAN (AAA).
+# same redirector reads the input over the WAN (AAA). Each file falls back to the
+# EU / US regional redirectors when the global one cannot stat it (REDIRECTORS).
 
 set -o pipefail
 
@@ -141,19 +142,36 @@ if [ "${NFILES}" -eq 0 ]; then
 fi
 
 # --- comma-separated --inputFiles, bare LFNs -> xrootd URLs ------------------
-REDIRECTOR="root://cms-xrd-global.cern.ch/"
-INFILES=$(python3 - "${REDIRECTOR}" <<'PYEOF'
-import sys
-red = sys.argv[1]
+# Each LFN goes to the first redirector that can stat it (xrdfs, 30 s each):
+# the global one, then the EU and US regional ones. On 23 Nov 2026 the global
+# redirector stopped resolving files hosted at FNAL / Purdue / GRIF while both
+# regional redirectors found them (21 tasks failed with FileOpenFailed).
+REDIRECTORS=${REDIRECTORS:-"root://cms-xrd-global.cern.ch/ root://xrootd-cms.infn.it/ root://cmsxrootd.fnal.gov/"}
+INFILES=$(python3 - ${REDIRECTORS} <<'PYEOF'
+import sys, subprocess
+reds = sys.argv[1:]
+
+def reachable(red, lfn):
+    host = red[len('root://'):].rstrip('/')
+    try:
+        r = subprocess.run(['xrdfs', host, 'stat', lfn], capture_output=True, timeout=30)
+        return r.returncode == 0
+    except Exception:
+        return False
+
 out = []
 for line in open('inputfiles.txt'):
     f = line.strip()
     if not f:
         continue
-    if f.startswith('root://') or f.startswith('file:'):
-        out.append(f)
-    elif f.startswith('/store/'):
-        out.append(red + f)
+    if f.startswith('/store/'):
+        pick = reds[0]
+        for red in reds:
+            if reachable(red, f):
+                pick = red
+                break
+        sys.stderr.write('>>> %s via %s\n' % (f, pick))
+        out.append(pick + f)
     else:
         out.append(f)
 print(','.join(out))

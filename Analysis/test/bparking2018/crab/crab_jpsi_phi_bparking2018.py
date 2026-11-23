@@ -51,6 +51,10 @@ whitelist    = ['T1_*', 'T2_*']
 # AAA read failures / very slow remote reads in the BPH1 2018D task (22-23 Nov 2026)
 blacklist    = ['T2_PL_Cyfronet', 'T2_EE_Estonia', 'T2_BR_SPRACE', 'T2_US_MIT']
 max_runtime  = 1200     # [min]
+# appended to the request names (and output dataset tags) of a resubmission
+# round; '' for the original tasks. '_r2' (23 Nov 2026): the 21 tasks of 23 Nov
+# 07:31 died on the global redirector -> crab_script.sh redirector fallback
+req_suffix   = '_r2'
 max_memory   = 3000     # [MB]
 
 # all 2018 B-parking UL MiniAODv2 datasets: parts 1-5 in eras A-D, part 6 only
@@ -90,7 +94,7 @@ def create_config(name, dataset, is_mc, files_per_job, total_files):
         raise RuntimeError('pylibs/ not found under %s -- run ./make_pylibs.sh there first' % here)
 
     cfg = config()
-    cfg.General.requestName     = ('jpsiphi_%s_%s' % (name, tag))[:100]
+    cfg.General.requestName     = ('jpsiphi_%s_%s%s' % (name, tag, req_suffix))[:100]
     cfg.General.workArea        = work_area
     cfg.General.transferOutputs = True
     cfg.General.transferLogs    = True
@@ -121,7 +125,7 @@ def create_config(name, dataset, is_mc, files_per_job, total_files):
     cfg.Data.ignoreLocality = True
     cfg.Data.outLFNDirBase  = '/store/user/manzoni/%s' % out_dir
     cfg.Data.publication    = False
-    cfg.Data.outputDatasetTag = '%s_%s' % (out_dir, name)
+    cfg.Data.outputDatasetTag = '%s_%s%s' % (out_dir, name, req_suffix)
 
     cfg.Site.storageSite = storage_site
     cfg.Site.whitelist   = whitelist
