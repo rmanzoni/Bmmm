@@ -74,7 +74,7 @@ for _part, _era in PARKING:
         '/ParkingBPH%d/Run2018%s-UL2018_MiniAODv2-v1/MINIAOD' % (_part, _era), False, 10, None)
 
 
-def create_config(name, dataset, is_mc, files_per_job, total_files, lumimask=None, redirectors=None):
+def create_config(name, dataset, is_mc, files_per_job, total_files, lumimask=None, redirectors=None, infiles=None):
     cmssw_base = os.environ.get('CMSSW_BASE', '')
     if not cmssw_base:
         raise RuntimeError('CMSSW_BASE is not set -- run `cmsenv` first.')
@@ -116,15 +116,21 @@ def create_config(name, dataset, is_mc, files_per_job, total_files, lumimask=Non
     cfg.JobType.maxMemoryMB      = max_memory
     cfg.JobType.maxJobRuntimeMin = max_runtime
 
-    cfg.Data.inputDataset   = dataset
-    cfg.Data.inputDBS       = 'global'
+    if infiles:
+        # recovery by file list (the unprocessed files of a killed task): every file is read
+        # exactly once, no DBS lumi information needed; golden JSON applied inside the job
+        cfg.Data.userInputFiles = [l.strip() for l in open(infiles) if l.strip()]
+    else:
+        cfg.Data.inputDataset   = dataset
+        cfg.Data.inputDBS       = 'global'
     cfg.Data.splitting      = 'FileBased'
     cfg.Data.unitsPerJob    = files_per_job
     if total_files is not None:
         cfg.Data.totalUnits = total_files
-    if not is_mc:
-        # recovery task: CRAB lumi mask = notFinishedLumis.json of the killed task (a subset of
-        # golden); the golden JSON is still applied inside the job (LUMIMASK=golden_jsons)
+    if not is_mc and not infiles:
+        # optional custom CRAB lumi mask (golden by default). NB crab report's notFinishedLumis.json
+        # is useless for these tasks: the static FrameworkJobReport.xml carries no lumis, so it
+        # equals lumisToProcess.json -> recover with --files instead
         cfg.Data.lumiMask   = lumimask or golden['2018']
     cfg.Data.ignoreLocality = True
     cfg.Data.outLFNDirBase  = '/store/user/manzoni/%s' % out_dir
@@ -153,7 +159,9 @@ if __name__ == '__main__':
     ap.add_argument('--costing', type=int, default=None, help='cap every task at N input files')
     ap.add_argument('--match', default=None, help='only productions whose name contains this string')
     ap.add_argument('--suffix', default=None, help='override req_suffix (e.g. _r3 for a recovery task)')
-    ap.add_argument('--lumimask', default=None, help='CRAB lumi mask for data (recovery: crab report notFinishedLumis.json)')
+    ap.add_argument('--lumimask', default=None, help='custom CRAB lumi mask for data (not notFinishedLumis.json: dummy FJR, see above)')
+    ap.add_argument('--files', default=None,
+                    help='recovery: text file with the LFNs to process (Data.userInputFiles); use with --match')
     ap.add_argument('--redirectors', default=None,
                     help='comma-separated xrootd redirector order passed to crab_script.sh (REDIRECTORS=)')
     a = ap.parse_args()
@@ -168,10 +176,12 @@ if __name__ == '__main__':
         if a.costing is not None:
             total = a.costing
             name  = name + '_costing'
-        cfg = create_config(name, dataset, is_mc, fpj, total, a.lumimask, a.redirectors)
+        cfg = create_config(name, dataset, is_mc, fpj, total, a.lumimask, a.redirectors, a.files)
         print('%-40s %s  files/job %d  total %s  ignoreLocality %s -> %s  lumimask %s  args %s'
               % (cfg.General.requestName, dataset, fpj, total, cfg.Data.ignoreLocality, storage_site,
                  getattr(cfg.Data, 'lumiMask', None), ' '.join(cfg.JobType.scriptArgs)))
+        if a.files:
+            print('    userInputFiles: %d files from %s' % (len(cfg.Data.userInputFiles), a.files))
         if a.dry:
             continue
         if os.path.isdir(os.path.join(work_area, 'crab_' + cfg.General.requestName)):
