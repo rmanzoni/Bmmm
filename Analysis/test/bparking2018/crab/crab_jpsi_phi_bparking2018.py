@@ -48,6 +48,8 @@ work_area    = 'crab_jpsi_phi_bparking2018_%s' % tag
 out_dir      = 'jpsi_phi_ntuples_bparking2018_%s' % tag     # under /store/user/manzoni/
 storage_site = 'T3_CH_PSI'
 whitelist    = ['T1_*', 'T2_*']
+# AAA read failures / very slow remote reads in the BPH1 2018D task (22-23 Nov 2026)
+blacklist    = ['T2_PL_Cyfronet', 'T2_EE_Estonia', 'T2_BR_SPRACE', 'T2_US_MIT']
 max_runtime  = 1200     # [min]
 max_memory   = 3000     # [MB]
 
@@ -123,6 +125,7 @@ def create_config(name, dataset, is_mc, files_per_job, total_files):
 
     cfg.Site.storageSite = storage_site
     cfg.Site.whitelist   = whitelist
+    cfg.Site.blacklist   = blacklist
     return cfg
 
 
