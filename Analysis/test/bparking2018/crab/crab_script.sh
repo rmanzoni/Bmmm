@@ -90,6 +90,7 @@ for arg in "$@"; do
         INSPECTOR=*)   INSPECTOR="${arg#*=}" ;;
         MODULE=*)      MODULE="${arg#*=}" ;;
         LUMIMASK=*)    LUMIMASK="${arg#*=}" ;;
+        REDIRECTORS=*) REDIRECTORS="$(echo "${arg#*=}" | tr ',' ' ')" ;;   # comma-separated, tried in order
         MC=1)          IS_MC=1 ; EXTRA_FLAGS="${EXTRA_FLAGS} --mc" ;;
         SAVENONTRIG=1) EXTRA_FLAGS="${EXTRA_FLAGS} --savenontrig" ;;
     esac
@@ -146,6 +147,8 @@ fi
 # the global one, then the EU and US regional ones. On 23 Nov 2026 the global
 # redirector stopped resolving files hosted at FNAL / Purdue / GRIF while both
 # regional redirectors found them (21 tasks failed with FileOpenFailed).
+# The order can be set per task with the script argument REDIRECTORS=a,b,c
+# (e.g. FNAL first when the CNAF replicas are slow, BPH4 2018D, 23 Nov 2026).
 REDIRECTORS=${REDIRECTORS:-"root://cms-xrd-global.cern.ch/ root://xrootd-cms.infn.it/ root://cmsxrootd.fnal.gov/"}
 INFILES=$(python3 - ${REDIRECTORS} <<'PYEOF'
 import sys, subprocess
