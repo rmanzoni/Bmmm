@@ -19,7 +19,11 @@ Sizing (costing on t3ui07, 22 Nov 2026):
   MC    ~19 ev/s (most events have a candidate)        -> 2 files/job
 
     cmsenv ; source /cvmfs/cms.cern.ch/common/crab-setup.sh
-    python3 crab_jpsi_phi_bparking2018.py [--dry] [--only data|mc] [--costing N]
+    python3 crab_jpsi_phi_bparking2018.py [--dry] [--only data|mc] [--costing N] [--match BPH2]
+
+Tasks whose project directory already exists in work_area are skipped, so the
+full list can be re-run to submit only what is missing (23 Nov 2026: all 22
+parking datasets added; BPH1 2018D + MC were submitted on 22 Nov).
 '''
 
 import os
@@ -47,15 +51,21 @@ whitelist    = ['T1_*', 'T2_*']
 max_runtime  = 1200     # [min]
 max_memory   = 3000     # [MB]
 
+# all 2018 B-parking UL MiniAODv2 datasets: parts 1-5 in eras A-D, part 6 only
+# in A and B (DBS, 23 Nov 2026: 22 datasets)
+PARKING = [(part, era) for era in 'ABCD' for part in range(1, 7) if part <= 5 or era in 'AB']
+
 productions = {
     # name : (dataset, is_mc, files_per_job, total_files or None)
-    'data_BPH1_Run2018D': ('/ParkingBPH1/Run2018D-UL2018_MiniAODv2-v1/MINIAOD', False, 10, None),
     # 500 of the 2002 files (~24M events): MC statistics well above the data
     # yield per (pt, |y|) bin, at a quarter of the cost
     'mc_BsToJpsiPhi_BMuonFilter': (
         '/BsToJpsiPhi_BMuonFilter_SoftQCDnonD_TuneCP5_13TeV-pythia8-evtgen/'
         'RunIISummer20UL18MiniAODv2-106X_upgrade2018_realistic_v16_L1v1-v2/MINIAODSIM', True, 2, 500),
 }
+for _part, _era in PARKING:
+    productions['data_BPH%d_Run2018%s' % (_part, _era)] = (
+        '/ParkingBPH%d/Run2018%s-UL2018_MiniAODv2-v1/MINIAOD' % (_part, _era), False, 10, None)
 
 
 def create_config(name, dataset, is_mc, files_per_job, total_files):
@@ -130,10 +140,13 @@ if __name__ == '__main__':
     ap.add_argument('--dry', action='store_true', help='print the configs, submit nothing')
     ap.add_argument('--only', choices=('data', 'mc'), default=None)
     ap.add_argument('--costing', type=int, default=None, help='cap every task at N input files')
+    ap.add_argument('--match', default=None, help='only productions whose name contains this string')
     a = ap.parse_args()
 
     for name, (dataset, is_mc, fpj, total) in productions.items():
         if a.only and (a.only == 'mc') != is_mc:
+            continue
+        if a.match and a.match not in name:
             continue
         if a.costing is not None:
             total = a.costing
@@ -142,7 +155,9 @@ if __name__ == '__main__':
         print('%-40s %s  files/job %d  total %s  ignoreLocality %s -> %s'
               % (cfg.General.requestName, dataset, fpj, total, cfg.Data.ignoreLocality, storage_site))
         if a.dry:
-            print(cfg)
+            continue
+        if os.path.isdir(os.path.join(work_area, 'crab_' + cfg.General.requestName)):
+            print('    already submitted (project dir exists), skipped')
             continue
         p = Process(target=submit, args=(cfg,))
         p.start()
