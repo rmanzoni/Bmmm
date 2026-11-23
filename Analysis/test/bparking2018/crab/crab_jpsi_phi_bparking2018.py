@@ -74,7 +74,7 @@ for _part, _era in PARKING:
         '/ParkingBPH%d/Run2018%s-UL2018_MiniAODv2-v1/MINIAOD' % (_part, _era), False, 10, None)
 
 
-def create_config(name, dataset, is_mc, files_per_job, total_files):
+def create_config(name, dataset, is_mc, files_per_job, total_files, lumimask=None, redirectors=None):
     cmssw_base = os.environ.get('CMSSW_BASE', '')
     if not cmssw_base:
         raise RuntimeError('CMSSW_BASE is not set -- run `cmsenv` first.')
@@ -108,6 +108,8 @@ def create_config(name, dataset, is_mc, files_per_job, total_files):
             'MODULE=JpsiPhiBParking2018Inspector',
             'OUTNAME=jpsi_phi_ntuple']
     args += ['MC=1', 'SAVENONTRIG=1'] if is_mc else ['LUMIMASK=golden_jsons']
+    if redirectors:
+        args.append('REDIRECTORS=%s' % redirectors)   # crab_script.sh order, comma-separated
     cfg.JobType.scriptArgs  = args
     cfg.JobType.outputFiles = ['jpsi_phi_ntuple.root']
     cfg.JobType.disableAutomaticOutputCollection = True
@@ -121,7 +123,9 @@ def create_config(name, dataset, is_mc, files_per_job, total_files):
     if total_files is not None:
         cfg.Data.totalUnits = total_files
     if not is_mc:
-        cfg.Data.lumiMask   = golden['2018']
+        # recovery task: CRAB lumi mask = notFinishedLumis.json of the killed task (a subset of
+        # golden); the golden JSON is still applied inside the job (LUMIMASK=golden_jsons)
+        cfg.Data.lumiMask   = lumimask or golden['2018']
     cfg.Data.ignoreLocality = True
     cfg.Data.outLFNDirBase  = '/store/user/manzoni/%s' % out_dir
     cfg.Data.publication    = False
@@ -148,7 +152,13 @@ if __name__ == '__main__':
     ap.add_argument('--only', choices=('data', 'mc'), default=None)
     ap.add_argument('--costing', type=int, default=None, help='cap every task at N input files')
     ap.add_argument('--match', default=None, help='only productions whose name contains this string')
+    ap.add_argument('--suffix', default=None, help='override req_suffix (e.g. _r3 for a recovery task)')
+    ap.add_argument('--lumimask', default=None, help='CRAB lumi mask for data (recovery: crab report notFinishedLumis.json)')
+    ap.add_argument('--redirectors', default=None,
+                    help='comma-separated xrootd redirector order passed to crab_script.sh (REDIRECTORS=)')
     a = ap.parse_args()
+    if a.suffix is not None:
+        req_suffix = a.suffix
 
     for name, (dataset, is_mc, fpj, total) in productions.items():
         if a.only and (a.only == 'mc') != is_mc:
@@ -158,9 +168,10 @@ if __name__ == '__main__':
         if a.costing is not None:
             total = a.costing
             name  = name + '_costing'
-        cfg = create_config(name, dataset, is_mc, fpj, total)
-        print('%-40s %s  files/job %d  total %s  ignoreLocality %s -> %s'
-              % (cfg.General.requestName, dataset, fpj, total, cfg.Data.ignoreLocality, storage_site))
+        cfg = create_config(name, dataset, is_mc, fpj, total, a.lumimask, a.redirectors)
+        print('%-40s %s  files/job %d  total %s  ignoreLocality %s -> %s  lumimask %s  args %s'
+              % (cfg.General.requestName, dataset, fpj, total, cfg.Data.ignoreLocality, storage_site,
+                 getattr(cfg.Data, 'lumiMask', None), ' '.join(cfg.JobType.scriptArgs)))
         if a.dry:
             continue
         if os.path.isdir(os.path.join(work_area, 'crab_' + cfg.General.requestName)):
