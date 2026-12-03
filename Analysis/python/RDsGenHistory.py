@@ -384,6 +384,16 @@ def charged_final_state(genparticles):
             if p.status() == 1 and abs(p.pdgId()) in CHARGED_STABLE]
 
 
+def decayed_in_flight(genparticles):
+    '''pi+- and K+- decayed by the generator (status != 1, with daughters): the
+    QCD MuEnriched samples set 211/321:mayDecay inside r < 2 m, |z| < 4 m, so the
+    tracker reconstructs these hadrons but the status-1 rule cannot match them.
+    Offered to the three HADRON tracks only (the muon keeps status 1). Port of
+    RDsNano ffbf6c9 (matchDecayedInFlight), 3 Dec 2026.'''
+    return [p for p in genparticles
+            if p.status() != 1 and abs(p.pdgId()) in (211, 321) and p.numberOfDaughters() > 0]
+
+
 def _dr2(eta1, phi1, eta2, phi2):
     dphi = (phi1 - phi2 + np.pi) % (2 * np.pi) - np.pi
     return (eta1 - eta2) ** 2 + dphi ** 2
@@ -401,6 +411,40 @@ def match_track(obj, gen, dr_max):
         if d2 < best_dr2:
             best, best_dr2 = g, d2
     return (best, float(np.sqrt(best_dr2))) if best is not None else (None, NAN)
+
+
+def match_tracks_unique(objs, gens, dr_max):
+    '''One gen particle per track (port of RDsNano ffbf6c9, uniqueTrackMatch).
+    objs: reco tracks; gens[i]: the gen list searched for track i (use lists
+    without duplicate copies, i.e. packed status-1 + decayed-in-flight pruned).
+    Each track's same-charge candidates within dr_max, closest first; when two
+    tracks point to the same gen particle, the one with the closer pT
+    (|pT_reco/pT_gen - 1|) keeps it and the other moves to its next candidate,
+    until no gen particle is shared. Returns [(gen or None, dR or NaN)].'''
+    cand = []
+    for o, gl in zip(objs, gens):
+        q, e, f = o.charge(), o.eta(), o.phi()
+        c = sorted(((_dr2(e, f, g.eta(), g.phi()), i, g) for i, g in enumerate(gl) if g.charge() == q),
+                   key=lambda t: (t[0], t[1]))
+        cand.append([(d2, g) for d2, _, g in c if d2 < dr_max * dr_max])
+    n, pos = len(objs), [0] * len(objs)
+    for _ in range(100):
+        changed = False
+        for i in range(n):
+            for j in range(i + 1, n):
+                if pos[i] >= len(cand[i]) or pos[j] >= len(cand[j]):
+                    continue
+                gi, gj = cand[i][pos[i]][1], cand[j][pos[j]][1]
+                if gi is not gj and not same(gi, gj):
+                    continue
+                ri = abs(objs[i].pt() / gi.pt() - 1.)
+                rj = abs(objs[j].pt() / gj.pt() - 1.)
+                pos[j if ri <= rj else i] += 1
+                changed = True
+        if not changed:
+            break
+    return [(cand[i][pos[i]][1], float(np.sqrt(cand[i][pos[i]][0]))) if pos[i] < len(cand[i]) else (None, NAN)
+            for i in range(n)]
 
 
 def common_charm_ancestor(gens):

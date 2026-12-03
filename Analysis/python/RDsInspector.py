@@ -65,6 +65,7 @@ from Bmmm.Analysis.RDsKinematics import M_K, M_PI, M_MU, kkpi_triplets
 from Bmmm.Analysis.RDsGenHistory import (
     BsSignalDecay, bs_gen_info, gen_observables, gen_hammer_leaves,
     charged_final_state, match_track, classify_candidate, mother_of,
+    decayed_in_flight, match_tracks_unique,
 )
 from Bmmm.Analysis.HammerDsFF import make_hammer_session as make_hammer_ds_session
 from Bmmm.Analysis.HammerDsFF import BRANCH_NAMES as HAMMER_BRANCH_NAMES
@@ -130,6 +131,12 @@ class RDsInspector(BParking2018TriggerMixin, BaseInspector):
         parser.add_argument('--cov-scale-muon-only', dest='cov_scale_muon_only', action='store_true',
                             help='--cov-scale acts on the muon only (the sigma_dxy morph is '
                                  'derived on muons); default: kaons, pion and muon')
+        parser.add_argument('--no-unique-gen-match', dest='no_unique_gen_match', action='store_true',
+                            help='MC truth: match each track independently (closest same-charge gen '
+                                 'particle, old Bmmm rule) instead of one gen particle per track')
+        parser.add_argument('--no-inflight-gen-match', dest='no_inflight_gen_match', action='store_true',
+                            help='MC truth: do not offer generator-decayed pi/K (status != 1) to the '
+                                 'hadron tracks. With both --no-* flags: the old Bmmm truth')
         parser.add_argument('--trig-sf', dest='trig_sf', default='', type=str,
                             help="MC only: muon trigger scale factors, '<scale_factors.json>[:<map>]' "
                                  '(default map pt_vs_dxy_sig). See TriggerScaleFactors.')
@@ -221,10 +228,15 @@ class RDsInspector(BParking2018TriggerMixin, BaseInspector):
             return None
         for b in EVENT_GEN_KEYS:
             event_tofill[b] = event.rds_gen.get(b, NAN)
-        # status-1 charged gen particles for the track matching, once per event
-        gen_charged = charged_final_state(event.genpr) + \
-                      [p for p in event.genpk if abs(p.pdgId()) in (11, 13, 211, 321, 2212)]
-        return gen_charged
+        # charged gen particles for the track matching, once per event (3 Dec 2026, port of RDsNano ffbf6c9):
+        #   unique matching (default): packed status-1 only (no pruned/packed duplicate copies)
+        #   old Bmmm rule (--no-unique-gen-match): pruned status-1 + packed, each track independently
+        #   decayed-in-flight pi/K (default on): added to the lists of the three hadron tracks only
+        packed = [p for p in event.genpk if abs(p.pdgId()) in (11, 13, 211, 321, 2212)]
+        unique = not getattr(options, 'no_unique_gen_match', False)
+        mu_list = packed if unique else charged_final_state(event.genpr) + packed
+        inflight = [] if getattr(options, 'no_inflight_gen_match', False) else decayed_in_flight(event.genpr)
+        return {'unique': unique, 'mu': mu_list, 'had': mu_list + inflight}
 
     # ==================================================================
     #  EVENT-LEVEL EXTRAS
@@ -395,15 +407,29 @@ class RDsInspector(BParking2018TriggerMixin, BaseInspector):
 
         # ---- gen matching (MC): once per object per event ----------------------
         if options.mc and gen_state is not None:
-            for obj in (mu, icand.k1, icand.k2, icand.pi):
-                if not hasattr(obj, '_gen_done'):
-                    g, dr = match_track(obj, gen_state, cuts['gen_dr'])
+            objs = (icand.k1, icand.k2, icand.pi, mu)
+            if gen_state['unique']:
+                # one gen particle per track: depends on the candidate, so redone for every candidate
+                res = match_tracks_unique(objs, [gen_state['had']] * 3 + [gen_state['mu']], cuts['gen_dr'])
+                for obj, (g, dr) in zip(objs, res):
+                    for a in ('gen_match', 'gen_dr', 'gen_mother_pdgid'):
+                        if hasattr(obj, a):
+                            delattr(obj, a)
                     if g is not None:
                         obj.gen_match = g
                         obj.gen_dr = dr
                         m = mother_of(g)
                         obj.gen_mother_pdgid = m.pdgId() if m is not None else 0.
-                    obj._gen_done = True
+            else:
+                for obj in objs:
+                    if not hasattr(obj, '_gen_done'):
+                        g, dr = match_track(obj, gen_state['mu'] if obj is mu else gen_state['had'], cuts['gen_dr'])
+                        if g is not None:
+                            obj.gen_match = g
+                            obj.gen_dr = dr
+                            m = mother_of(g)
+                            obj.gen_mother_pdgid = m.pdgId() if m is not None else 0.
+                        obj._gen_done = True
             icand.out.update(classify_candidate(
                 *[getattr(o, 'gen_match', None) for o in (icand.k1, icand.k2, icand.pi, mu)]))
 
