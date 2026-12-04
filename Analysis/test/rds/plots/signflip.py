@@ -230,12 +230,37 @@ def train(a):
     va = rng.random(len(idx)) < VAL_FRACTION
     tr, vl = idx[~va], idx[va]
     sw = z['w'] if 'w' in z.files else np.ones(len(z['y']), np.float32)   # v3i: negative-weight MC in the RS class
-    dtr = xgb.DMatrix(z['X'][tr], z['y'][tr], weight=sw[tr], feature_names=feats)
-    dvl = xgb.DMatrix(z['X'][vl], z['y'][vl], weight=sw[vl], feature_names=feats)
     hist = {}
-    bst = xgb.train(dict(PARAMS, nthread=a.nthread, seed=a.fold), dtr, NUM_ROUNDS,
-                    evals=[(dtr, 'train'), (dvl, 'val')], early_stopping_rounds=EARLY_STOP,
-                    evals_result=hist, verbose_eval=100)
+    if (sw >= 0).all():
+        dtr = xgb.DMatrix(z['X'][tr], z['y'][tr], weight=sw[tr], feature_names=feats)
+        dvl = xgb.DMatrix(z['X'][vl], z['y'][vl], weight=sw[vl], feature_names=feats)
+        bst = xgb.train(dict(PARAMS, nthread=a.nthread, seed=a.fold), dtr, NUM_ROUNDS,
+                        evals=[(dtr, 'train'), (dvl, 'val')], early_stopping_rounds=EARLY_STOP,
+                        evals_result=hist, verbose_eval=100)
+    else:
+        # xgboost 1.7 refuses negative DMatrix weights: weighted logistic loss as a custom objective (grad w(p-y), hess
+        # w p(1-p)); the objective stays binary:logistic for the prediction transform, so weights() is unchanged.
+        # Early stopping on the weighted logloss (custom metric; the rows are told apart by their margin array length).
+        W = {len(tr): (sw[tr], z['y'][tr]), len(vl): (sw[vl], z['y'][vl])}
+        assert len(tr) != len(vl)
+        sig = lambda m: 1. / (1. + np.exp(-np.clip(m, -30, 30)))
+
+        def obj(margin, d):
+            w, y = W[len(margin)]
+            p = sig(margin)
+            return w * (p - y), w * p * (1 - p)
+
+        def wlogloss(pred, d):
+            w, y = W[len(pred)]
+            p = pred if (pred.min() >= 0 and pred.max() <= 1) else sig(pred)
+            p = np.clip(p, 1e-7, 1 - 1e-7)
+            return 'wlogloss', float(-np.sum(w * (y * np.log(p) + (1 - y) * np.log(1 - p))) / np.sum(w))
+        dtr = xgb.DMatrix(z['X'][tr], z['y'][tr], feature_names=feats)
+        dvl = xgb.DMatrix(z['X'][vl], z['y'][vl], feature_names=feats)
+        bst = xgb.train(dict(PARAMS, nthread=a.nthread, seed=a.fold, disable_default_eval_metric=1), dtr, NUM_ROUNDS,
+                        evals=[(dtr, 'train'), (dvl, 'val')], obj=obj, custom_metric=wlogloss,
+                        early_stopping_rounds=EARLY_STOP, evals_result=hist, verbose_eval=100)
+        hist = {k: {'logloss': v['wlogloss']} for k, v in hist.items()}
     bst.save_model(os.path.join(a.work, 'model_%d.json' % a.fold))
     json.dump({'best_iteration': int(bst.best_iteration), 'train': hist['train']['logloss'],
                'val': hist['val']['logloss']}, open(os.path.join(a.work, 'history_%d.json' % a.fold), 'w'))
