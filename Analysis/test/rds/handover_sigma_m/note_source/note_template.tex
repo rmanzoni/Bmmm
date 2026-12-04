@@ -1,0 +1,391 @@
+\documentclass[11pt,a4paper]{article}
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage{lmodern}
+\usepackage[margin=2.2cm]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{float}
+\usepackage{enumitem}
+\usepackage{xcolor}
+\usepackage[most]{tcolorbox}
+\usepackage{listings}
+\usepackage{tikz}
+\usepackage[font=small,labelfont=bf]{caption}
+\usepackage{hyperref}
+\hypersetup{colorlinks=true,linkcolor=black,urlcolor=blue!50!black,citecolor=black,
+  pdftitle={Per-candidate mass uncertainty sigma(m KKpi)},pdfauthor={R(Ds) analysis}}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{0.55em}
+\setlength{\emergencystretch}{3em}
+\lstset{basicstyle=\ttfamily\footnotesize,columns=fullflexible,keepspaces=true,frame=single,
+  rulecolor=\color{black!30},breaklines=true,showstringspaces=false,
+  keywordstyle=\color{blue!60!black},commentstyle=\color{black!55}}
+\newtcolorbox{keybox}[1][]{colback=black!3,colframe=black!45,boxrule=0.6pt,arc=1pt,left=6pt,right=6pt,top=4pt,bottom=4pt,#1}
+\newcommand{\scal}{\sigma_{\mathrm{cal}}}
+
+\title{\textbf{Per-candidate mass uncertainty $\sigma(m_{KK\pi})$}\\[0.4em]
+\large Definition, validation on a toy, and implementation}
+\author{R(Ds) analysis, 2018 BParking}
+\date{5 November 2026}
+
+\begin{document}
+\maketitle
+
+\begin{keybox}
+\textbf{Definition.} For each $D_s\to\phi\pi\to KK\pi$ candidate, $\sigma(m)$ is the first-order propagation of the three track covariances to the invariant mass:
+\[
+\sigma^2(m)=\sum_{i\in\{K_1,K_2,\pi\}} J_i\,C_i\,J_i^{T},\qquad J_i=\frac{\partial m}{\partial(q/p,\ \lambda,\ \phi)_i}.
+\]
+$C_i$ is the track's reported covariance plus one calibration term from the track-momentum calibration:
+\[
+C_i[q/p,\,q/p]\ \to\ C_i[q/p,\,q/p]+\big(\scal\,|q/p|\big)^2,\qquad \scal=\sqrt{a(|\eta|)^2+(c\,p_T)^2}.
+\]
+
+\textbf{The rule.} $\sigma(m)$ is the same function of reconstructed quantities in data and in simulation. The calibration term is added in both. Data momenta are never smeared.
+
+\textbf{The three assumptions} (Sec.~\ref{sec:assume}). A1: in MC, the reported covariance is honest. A2: in data, the track fit reports the same covariance as in MC for the same track. A3: data tracks are measured worse than MC only in $q/p$, by the amount $\scal$ the calibration measures.
+
+\textbf{What the toy shows} (Sec.~\ref{sec:calib}). Without the calibration term the pull width in data is @@PULL_B@@, and up to @@B_DEC1@@ in the best-resolution decile. With it, the pull width is @@PULL_C@@.
+\end{keybox}
+
+\tableofcontents
+
+%=====================================================================
+\section{What the method assumes}\label{sec:assume}
+
+$\sigma(m)$ is computed from the track covariance, so it can only be as right as that covariance. The covariance is not measured from the spread of the data. The track fit computes it from a model of the detector: material, hit resolution, alignment uncertainties. Three assumptions connect that model to the real resolution in data. They are written below for the relative $q/p$ width of one track; for $\lambda$ and $\phi$ see A3.
+
+\begin{keybox}
+\textbf{The chain.} Write $\sigma_{\rm rep}$ for the width the fit reports and $\sigma_{\rm true}$ for the real spread of (reconstructed $-$ true). Then
+\[
+\sigma^2_{\rm true,\,data}
+\ \overset{\text{A3}}{=}\ \sigma^2_{\rm true,\,MC}+\scal^2
+\ \overset{\text{A1}}{=}\ \sigma^2_{\rm rep,\,MC}+\scal^2
+\ \overset{\text{A2}}{=}\ \sigma^2_{\rm rep,\,data}+\scal^2 .
+\]
+The last expression is what the method computes. Each equality is one assumption; if any fails, $\sigma(m)$ in data is wrong.
+\end{keybox}
+
+\paragraph{A1. In MC, the reported covariance is honest.} The $3\times3$ block in $(q/p,\lambda,\phi)$ quoted by the track fit equals the real spread of (reconstructed $-$ generated) $q/p$, $\lambda$, $\phi$ in simulation. Nothing in the method corrects a failure of A1: the calibration measures data \emph{relative to MC}, so it cannot see an error that MC and its covariance share. A failure also reaches data, through the chain above.
+\emph{Toy:} if the real $q/p$ resolution in MC is 10\% larger than reported, the pull width in MC is @@SENS_A1@@ instead of @@SENS_ALL@@.
+\emph{Tests:} T0a (track-level pulls) and T2 (mass pull), both in MC.
+
+\paragraph{A2. In data, the fit reports the same covariance as in MC for the same track.} The track fit computes the covariance the same way in data and in MC, from a detector model, so a track with the same $(p_T,\eta)$ gets the same reported widths. This is an assumption, not a given: the conditions used in reconstruction (for example the alignment uncertainties) can differ between data and MC. If it holds, the reported widths in data do not know that data tracks are measured worse than simulated ones. So:
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+\item \textbf{The reported $q/p$ uncertainty in data is too small.} The factor is $\sqrt{1+\scal^2/\sigma_{\rm rep}^2}$. In the toy, for a central track, it is @@SHORT2@@ at $p_T=2$\,GeV and @@SHORT5@@ at 5\,GeV. Adding $\scal$ is the correction.
+\item \textbf{If A2 fails, the correction double-counts.} If the data covariance were already larger than in MC, for example because the reconstruction used larger hit or alignment uncertainties in data, adding $\scal$ would overestimate $\sigma(m)$. Toy: data reported $q/p$ width 10\% larger than in MC gives a pull width of @@SENS_A2@@.
+\end{itemize}
+\emph{Test:} T0b, comparing the reported widths in data and MC directly.
+
+\paragraph{A3. Data tracks are measured worse only in $q/p$, by $\scal$.} The calibration's resolution model smears only the momentum magnitude. So it measures a shortfall for $q/p$ and none for $\lambda$ and $\phi$. The method therefore assumes that the reported angular uncertainties are right in data.
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+\item \textbf{Partly protected.} $\scal$ is fitted on the $m_{KK\pi}$ peak itself. Any angular effect that widens the peak is absorbed into the fitted $q/p$ term, as far as the form $\sqrt{a^2+(c\,p_T)^2}$ can follow it.
+\item \textbf{Small if it fails.} Toy: angular resolution in data 20\% worse than reported, with $\scal$ not refitted, gives a pull width of @@SENS_A3@@. The effect is small because the angles carry @@F_ANG@@\% of $\sigma^2(m)$ (Sec.~\ref{sec:terms}).
+\end{itemize}
+\emph{Test:} T4, on data.
+
+\paragraph{Two further assumptions.} (i) The three tracks are independent: no shared hits and no common error. The toy builds this in, so it does not test it; in MC, T2 would show a failure. (ii) Propagation to first order is enough: the toy shows it holds to $10^{-4}$ (Sec.~\ref{sec:terms}).
+
+Toy numbers in this section use the model of Sec.~\ref{sec:toy}, @@NCAND@@ candidates per scenario (precision $\pm@@PREC_N@@$).
+
+%=====================================================================
+\section{Derivation}\label{sec:def}
+
+\paragraph{Mass gradient.} The goal is $\vec g_i\equiv\partial m/\partial\vec p_i$: how much $m$ changes when the momentum of track $i$ changes by a small $\delta\vec p_i$, with the other two tracks fixed. $\vec g_i$ is a 3-vector, $(\partial m/\partial p_x,\ \partial m/\partial p_y,\ \partial m/\partial p_z)$.
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \emph{The candidate.} Track $j$ has momentum $\vec p_j$ and, with its mass hypothesis $m_j$ ($K$ or $\pi$), energy $E_j=\sqrt{p_j^2+m_j^2}$. The candidate has $E=\sum_jE_j$, $\vec P=\sum_j\vec p_j$, and $m^2=E^2-\vec P^2$.
+\item \emph{Change one track.} Only track $i$ changes, so $\delta E=\delta E_i$ and $\delta\vec P=\delta\vec p_i$.
+\item \emph{How its energy responds.} From $E_i^2=p_i^2+m_i^2$: $2E_i\,\delta E_i=2\,\vec p_i\cdot\delta\vec p_i$, so $\delta E_i=\vec\beta_i\cdot\delta\vec p_i$ with $\vec\beta_i=\vec p_i/E_i$, the track velocity.
+\item \emph{How the mass responds.} From $m^2=E^2-\vec P^2$: $2m\,\delta m=2E\,\delta E-2\vec P\cdot\delta\vec P$. Inserting steps 2 and 3,
+$\delta m=\frac{1}{m}\big(E\,\vec\beta_i-\vec P\big)\cdot\delta\vec p_i$.
+\item \emph{Read off the gradient}, the vector multiplying $\delta\vec p_i$:
+\end{enumerate}
+\begin{equation}
+\vec g_i=\frac{1}{m}\big(E\,\vec\beta_i-\vec P\big)=\frac{1}{m}\Big(\frac{E}{E_i}\,\vec p_i-\vec P\Big).
+\label{eq:grad}
+\end{equation}
+\emph{Meaning.} With the candidate's velocity $\vec\beta_D=\vec P/E$ and $\gamma_D=E/m$, Eq.~\eqref{eq:grad} is $\vec g_i=\gamma_D(\vec\beta_i-\vec\beta_D)$. In the candidate rest frame ($\vec P=0$, $E=m$) it is the track's rest-frame velocity $\vec\beta_i^{\,*}$. So a track changes the mass, at first order, only through the part of its velocity that differs from the candidate's.
+
+\paragraph{From momentum to track parameters.} The covariance is not given for $\vec p$ but for the track parameters $(q/p,\lambda,\phi)$, so we need $J_i=\partial m/\partial(q/p,\lambda,\phi)_i$. The track fit also returns two impact parameters, but the momentum vector does not depend on them, so they do not enter the mass. The route is the chain rule: for each parameter $x$,
+\[
+\frac{\partial m}{\partial x}=\vec g_i\cdot\frac{\partial\vec p_i}{\partial x},
+\]
+where $\vec g_i$ (Eq.~\ref{eq:grad}) says how $m$ responds to a change of $\vec p_i$, and $\partial\vec p_i/\partial x$ says how $\vec p_i$ responds to a change of $x$. Steps 1--2 express $\vec p$ in terms of the parameters; steps 3--5 give the three derivatives $\partial\vec p/\partial x$; step 6 combines them. The track index $i$ is dropped in steps 1--5.
+
+\begin{figure}[t]\centering
+\begin{tikzpicture}[x={(1cm,0cm)},y={(0.55cm,0.45cm)},z={(0cm,1cm)},scale=1.25,>=stealth,font=\small]
+  \def\P{(0.672,2.510,1.5)}
+  \draw[->,gray] (0,0,0) -- (2.4,0,0) node[right] {$x$};
+  \draw[->,gray] (0,0,0) -- (0,2.7,0) node[above left] {$y$};
+  \draw[->,gray] (0,0,0) -- (0,0,2.6) node[above] {$z$ (beam)};
+  \draw[dashed] (0,0,0) -- (0.672,2.510,0) node[pos=0.7,below right] {$p_T=p\cos\lambda$};
+  \draw[dashed] (0.672,2.510,0) -- \P node[pos=0.35,right] {$p_z=p\sin\lambda$};
+  \draw[->,very thick] (0,0,0) -- \P node[pos=0.5,above left] {$\vec p$};
+  \draw[->] plot[domain=0:75,samples=25] ({0.9*cos(\x)},{0.9*sin(\x)},0);
+  \node at (0.95,0.55,0) {$\phi$};
+  \draw[->] plot[domain=0:30,samples=20] ({1.6*cos(\x)*0.259},{1.6*cos(\x)*0.966},{1.6*sin(\x)});
+  \node at (0.55,1.75,0.45) {$\lambda$};
+  \draw[->,thick,red!70!black] \P -- ++(0.202,0.753,0.45) node[above right] {$\hat p$};
+  \draw[->,thick,blue!70!black] \P -- ++(-0.116,-0.435,0.78) node[above] {$\hat e_\lambda$};
+  \draw[->,thick,green!50!black] \P -- ++(-0.87,0.233,0) node[left] {$\hat e_\phi$};
+\end{tikzpicture}
+\caption{Track parameters. $\phi$: azimuth in the transverse plane. $\lambda$: dip angle between $\vec p$ and the transverse plane. At the tip of $\vec p$: the three directions in which the three parameters move it. Changing $q/p$ stretches $\vec p$ along $\hat p$; changing $\lambda$ tilts it along $\hat e_\lambda$; changing $\phi$ turns it along $\hat e_\phi$.}
+\label{fig:angles}
+\end{figure}
+
+\begin{enumerate}[leftmargin=*,itemsep=3pt]
+\item \emph{The parameters} (Fig.~\ref{fig:angles}). $q/p$ is the charge divided by the momentum magnitude. With $q=\pm1$, $|q/p|=1/p$ and the sign of $q/p$ is the charge. $\phi$ is the azimuthal angle in the transverse plane. $\lambda$ is the dip angle between $\vec p$ and the transverse plane, $\lambda=\pi/2-\theta$ with $\theta$ the polar angle (CMS: \texttt{reco::TrackBase::lambda()}).
+
+\item \emph{Momentum in terms of the parameters.} Project $\vec p$ onto the transverse plane and onto the beam axis: $p_T=p\cos\lambda$ and $p_z=p\sin\lambda$. Then split $p_T$ along $x$ and $y$ with $\phi$:
+\[
+\vec p=p\,(\cos\lambda\cos\phi,\ \cos\lambda\sin\phi,\ \sin\lambda),\qquad p=1/|q/p|.
+\]
+The ntuple stores $p_T$ and $\eta$, so we also need $\lambda$ in terms of $\eta$. From $\eta=-\ln\tan(\theta/2)$ follow $\cos\theta=\tanh\eta$ and $\sin\theta=1/\cosh\eta$. Since $\lambda=\pi/2-\theta$, $\sin\lambda=\cos\theta=\tanh\eta$ and $\cos\lambda=\sin\theta=1/\cosh\eta$. This gives the familiar $p_T=p/\cosh\eta$ and $p_z=p_T\sinh\eta$.
+
+\item \emph{Changing $q/p$} changes only the length of $\vec p$, not its direction. Because $q/p$ has the sign of $q$ and $q^2=1$, $p=q/(q/p)$. Then
+\[
+\frac{dp}{d(q/p)}=-\frac{q}{(q/p)^2}=-q\,p^2,
+\qquad\text{so}\qquad
+\frac{\partial\vec p}{\partial(q/p)}=\frac{dp}{d(q/p)}\,\hat p=-q\,p^2\,\frac{\vec p}{p}=-q\,p\,\vec p .
+\]
+Sign check: for a positive track, a larger $q/p$ means a smaller $p$, so $\vec p$ shrinks. Equivalently, $\delta p/p=-q\,p\,\delta(q/p)$: a width $\sigma_{q/p}$ is a relative momentum width $\sigma_p/p=p\,\sigma_{q/p}$. This is why the calibration term, a relative width, enters the covariance as $(\scal\,|q/p|)^2$ (Sec.~\ref{sec:calib}).
+
+\item \emph{Changing $\lambda$} tilts $\vec p$ towards or away from the beam axis, at fixed $p$ and $\phi$. Differentiating the vector of step 2 with respect to $\lambda$:
+\[
+\frac{\partial\vec p}{\partial\lambda}=p\,(-\sin\lambda\cos\phi,\ -\sin\lambda\sin\phi,\ \cos\lambda)\equiv p\,\hat e_\lambda .
+\]
+$\hat e_\lambda$ has unit length ($\sin^2\lambda+\cos^2\lambda=1$) and is perpendicular to $\vec p$ ($\hat e_\lambda\cdot\vec p=0$ by direct multiplication). It lies in the plane of $\vec p$ and the beam axis and points towards larger $\lambda$. The factor $p$ is the radius: turning a vector of length $p$ by $\delta\lambda$ moves its tip by $p\,\delta\lambda$.
+
+\item \emph{Changing $\phi$} turns $\vec p$ about the beam axis, at fixed $p$ and $\lambda$:
+\[
+\frac{\partial\vec p}{\partial\phi}=p\cos\lambda\,(-\sin\phi,\ \cos\phi,\ 0)\equiv p_T\,\hat e_\phi .
+\]
+$\hat e_\phi$ is the horizontal unit vector tangent to the circle the tip draws about the beam axis, and is perpendicular to $\vec p$. That circle has radius $p_T$, not $p$, so the tip moves by $p_T\,\delta\phi$.
+
+\item \emph{Chain rule.} Dot each derivative into $\vec g_i$:
+\begin{equation}
+J_i=\Big(\underbrace{-q_i\,p_i\,(\vec g_i\!\cdot\!\vec p_i)}_{\partial m/\partial(q/p)},\quad \underbrace{p_i\,(\vec g_i\!\cdot\!\hat e_{\lambda,i})}_{\partial m/\partial\lambda},\quad \underbrace{p_{T,i}\,(\vec g_i\!\cdot\!\hat e_{\phi,i})}_{\partial m/\partial\phi}\Big).
+\label{eq:J}
+\end{equation}
+\end{enumerate}
+
+\emph{Meaning.} The first component times $\delta(q/p)$ is $(\vec g_i\cdot\vec p_i)\,\delta p/p$: the mass change when the track's momentum is scaled at fixed direction. The other two are the mass changes when the track is turned; they use only the part of $\vec g_i$ perpendicular to $\vec p_i$.
+Units: $\partial m/\partial(q/p)$ in GeV$^2$; $\partial m/\partial\lambda$ and $\partial m/\partial\phi$ in GeV/rad. The three derivatives are not checked one by one; the check below tests the complete $J_i$.
+
+\paragraph{Variance.} Treating the three tracks as independent, $\sigma^2(m)=\sum_i J_iC_iJ_i^T$ \cite{lista}. The full $3\times3$ block of $C_i$ is used, including off-diagonal terms.
+
+\paragraph{Check.} Eq.~\eqref{eq:J} was compared with central finite differences of $m(q/p,\lambda,\phi)$ on 2000 toy candidates. The largest difference, relative to the scale of each column, is $@@JAC@@$. This is finite-difference rounding, not a disagreement.
+
+%=====================================================================
+\section{The toy used throughout}\label{sec:toy}
+
+All quantitative statements below are measured on this toy. Script: \texttt{toy.py} (seeded, about 12\,s).
+
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+\item $D_s$: $p_T=3\,\mathrm{GeV}+\mathrm{Exp}(5\,\mathrm{GeV})$, $|\eta|<2$, uniform $\phi$. Exact two-body decays $D_s\to\phi\pi$, $\phi\to KK$ at the PDG masses. Acceptance: all tracks $p_T>0.7$\,GeV and $|\eta|<2.4$. In total @@NCAND@@ candidates.
+\item \textbf{Reported covariance} $C_r$ (a toy model, not CMS values): relative $q/p$ width $\sqrt{a_r^2+(c_rp_T)^2}$ with $a_r=(@@AR0@@,\,@@AR1@@,\,@@AR2@@)\times10^{-3}$ in $|\eta|$ bins $[0,0.7,1.2,2.5]$ and $c_r=@@CR@@\times10^{-4}$\,GeV$^{-1}$; angular widths $\sigma_\lambda=\sigma_\phi=\sqrt{(0.3\,\mathrm{mrad})^2+(1.5\,\mathrm{mrad\,GeV}/p)^2}$; correlation $\rho(q/p,\phi)=0.4$.
+\item \textbf{Calibration term}: the v3 values of the R(Ds) track calibration \cite{calib}, $a=(@@ACAL0@@,\,@@ACAL1@@,\,0)\times10^{-3}$ and $c=@@CCAL@@\times10^{-4}$\,GeV$^{-1}$.
+\item \textbf{Uncalibrated MC}: track parameters smeared with $C_r$. \textbf{Data} (equivalently calibrated MC): smeared with $C_t=C_r+\scal$ term, i.e.\ with the true resolution.
+\end{itemize}
+
+The toy $m_{KK\pi}$ peak has a core width of @@WIDTH_MC@@\,MeV in uncalibrated MC and @@WIDTH_DATA@@\,MeV in data (Fig.~\ref{fig:res}b). $\sigma(m)$ ranges from @@SIG_LO@@ to @@SIG_HI@@\,MeV (5\%--95\%).
+
+\textbf{Widths and their precision.} All widths quoted are core widths, $\mathrm{IQR}/1.349$. The IQR (interquartile range) is the distance between the 25th and 75th percentiles of the distribution, so it spans the central half of the entries. For a Gaussian the 75th percentile lies at $+0.6745\,\sigma$, so $\mathrm{IQR}=1.349\,\sigma$ and $\mathrm{IQR}/1.349=\sigma$. Unlike the rms, it is insensitive to tails: in a unit Gaussian sample with 2\% of the entries made five times wider, the rms rises to 1.216 and $\mathrm{IQR}/1.349$ only to 1.015 ($10^6$ entries). For a unit Gaussian sample of size $N$, the toy gives a statistical precision of $@@PREC_COEFF@@/\sqrt N$ (400 replicas each at $N=10^3,10^4,10^5$). For the full sample this is $\pm@@PREC_N@@$.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{fig1_resolutions.png}
+\caption{(a) Relative momentum widths in the toy: reported, calibration term, and their quadrature sum (the true resolution), for central and forward tracks. (b) $m_{KK\pi}$ residual in uncalibrated MC and in data.}
+\label{fig:res}
+\end{figure}
+
+%=====================================================================
+\section{What determines $\sigma(m)$}\label{sec:terms}
+
+\paragraph{The pion momentum dominates.} Fig.~\ref{fig:terms}a splits $\sigma^2(m)$ into the contribution of each track and each parameter, averaged over candidates. The pion's $q/p$ gives @@F_PI_QP@@\% of the variance and the two kaons' $q/p$ together @@F_K_QP@@\%. All $q/p$ terms together give @@F_QP@@\%, the angles @@F_ANG@@\%, and the $q/p$--$\phi$ correlation term @@F_CORR@@\%. The pion carries @@F_PI_ALL@@\% of $\sigma^2(m)$.
+
+\paragraph{First-order propagation is sufficient.} For @@LIN_NC@@ candidates, the track parameters were resampled @@LIN_NR@@ times from their covariance and the rms of the resulting mass compared with the linear $\sigma(m)$ (Fig.~\ref{fig:terms}b). The mean ratio is $@@LIN_MEAN@@\pm@@LIN_MEAN_ERR@@$. The spread between candidates, $@@LIN_STD@@$, equals the statistical spread expected from @@LIN_NR@@ resamples, $1/\sqrt{2\times@@LIN_NR@@}=@@LIN_EXP@@$. No candidate shows a non-linear effect beyond that.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{fig2_terms_linearity.png}
+\caption{(a) Mean fraction of $\sigma^2(m)$ per track and per parameter. (b) Ratio of the mass rms from resampling to the linear $\sigma(m)$, one entry per candidate.}
+\label{fig:terms}
+\end{figure}
+
+%=====================================================================
+\section{The calibration term}\label{sec:calib}
+
+\subsection{Three resolutions}
+Three relative momentum widths are involved, all functions of $(p_T,\eta)$:
+\begin{itemize}[leftmargin=*,itemsep=1pt]
+\item $\sigma_t$: the true detector resolution. Data has it.
+\item $\sigma_r$: the resolution in the reported covariance. Uncalibrated MC has it if A1 holds; data reports it too if A2 holds (Sec.~\ref{sec:assume}).
+\item $\scal=\sqrt{\sigma_t^2-\sigma_r^2}$: the difference. The track-momentum calibration measures it from the $D_s$ peak \cite{calib}, and MC is smeared by it so that its resolution matches data. Smearing simulated track momenta to match the data mass resolution is the standard approach; LHCb does the same \cite{lhcb}.
+\end{itemize}
+
+\subsection{Why the term goes into data}
+\textbf{Data is never smeared.} Its momenta already have resolution $\sigma_t$. Its covariance, however, still reports only $\sigma_r$.
+
+\textbf{Proof.} For one candidate the mass residual is $r\sim\mathcal N(0,\sigma_t(m))$, with $\sigma_t^2(m)=\sum_iJ_iC_{t,i}J_i^T$. Dividing by a predicted $\sigma(m)$ gives a pull of width $\sigma_t(m)/\sigma(m)$. With the reported covariance alone this is $\sigma_t(m)/\sigma_r(m)>1$. Adding $\scal$ to the covariance makes $\sigma(m)=\sigma_t(m)$ and the pull width 1.
+
+The toy confirms this (Table~\ref{tab:pulls}, Fig.~\ref{fig:pulls}).
+
+\begin{table}[H]\centering
+\begin{tabular}{@{}lllc@{}}
+\toprule
+ & sample (momenta smeared with) & covariance used in $\sigma(m)$ & pull core width \\
+\midrule
+A & uncalibrated MC ($C_r$) & $C_r$ & @@PULL_A@@ \\
+B & data / calibrated MC ($C_t$) & $C_r$ & @@PULL_B@@ \\
+C & data / calibrated MC ($C_t$) & $C_r+\scal$ & @@PULL_C@@ \\
+D & data / calibrated MC ($C_t$) & as C, $C_{q/p,\phi}$ set to 0 & @@PULL_D@@ \\
+\bottomrule
+\end{tabular}
+\caption{Pull widths, @@NCAND@@ candidates each. Statistical precision $\pm@@PREC_N@@$. A is @@A_DEV@@ standard deviations below 1, C is consistent with 1.}
+\label{tab:pulls}
+\end{table}
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{fig3_pulls.png}
+\caption{(a) Pull distributions for A, B and C. (b) Pull core width per decile of $\sigma(m)$ (statistical precision $\pm@@PREC_DEC@@$ per point).}
+\label{fig:pulls}
+\end{figure}
+
+\paragraph{Where the term matters.} Without it (B), the pull width is @@B_DEC1@@ in the best-resolution decile and @@B_DEC10@@ in the worst. In the toy, @@CEN_12@@\% of the candidates in deciles 1--2 have a central pion ($|\eta|<0.7$), and @@FWD_7@@--@@FWD_10@@\% of those in deciles 7--10 a forward pion ($|\eta|>1.2$). In v3 the forward calibration term $a$ is fixed at 0 \cite{calib}, so there $\scal\ll\sigma_r$. With the term (C), all deciles lie between @@C_DEC_MIN@@ and @@C_DEC_MAX@@.
+
+\paragraph{The off-diagonal terms.} Dropping the $q/p$--$\phi$ covariance (D) changes the pull width by less than the statistical precision here, because its term is only @@F_CORR@@\% of $\sigma^2(m)$ with $\rho=0.4$. The real CMS correlations are not known in this note. Keep the full $3\times3$ block: it costs nothing, and test T2 (Sec.~\ref{sec:tests}) checks the real covariance.
+
+\paragraph{Larger missing terms.} Fig.~\ref{fig:scan}a repeats the test with the missing resolution scaled by $k$, from 0 to 3 times the v3 value (100k candidates per point, precision $\pm@@PREC_SCAN@@$). Without the term the pull width grows: @@SCAN_R1@@ at $k=1$, @@SCAN_R2@@ at $k=2$, @@SCAN_R3@@ at $k=3$. With the term it stays between @@SCAN_C_MIN@@ and @@SCAN_C_MAX@@ for $k\le2$. At $k=3$ it is @@SCAN_C3@@, @@SCAN_C3_DEV@@ standard deviations below 1. This was not investigated, because it is three times the measured calibration size.
+
+\subsection{Why the same definition must be used in data and MC}
+$\sigma(m)$ is used to sort candidates into resolution categories. If calibrated MC used the reported covariance and data used the corrected one, the median $\sigma(m)$ would differ by a factor @@MED_RATIO@@. With decile edges defined on the corrected $\sigma(m)$, @@MIGR@@\% of MC candidates would land in a different decile from the one the same candidate gets in data. So the data/MC comparison per category would be meaningless.
+
+\paragraph{Why the calibration random number is not used.} In MC each track is smeared with a random number $z$. $\sigma(m)$ must not use $z$, its realised smear, or any generator information, because data has none of them. $\scal$ is computed only from $(p_T,\eta)$ of the reconstructed track.
+
+\begin{figure}[H]\centering
+\includegraphics[width=\linewidth]{fig4_scan_datacheck.png}
+\caption{(a) Pull width against the size of the missing resolution. (b) The data check (test T4): measured mass width divided by mean predicted $\sigma(m)$, per decile of $\sigma(m)$. The legend gives the slope of measured against predicted width through the origin: @@SLOPE_R@@ without and @@SLOPE_C@@ with the calibration term.}
+\label{fig:scan}
+\end{figure}
+
+%=====================================================================
+\section{Implementation}\label{sec:impl}
+
+\subsection{Recipe}
+Per candidate, in this order:
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item \textbf{Read the covariance.} For each of $K_1,K_2,\pi$, take the $3\times3$ block of the track covariance in $(q/p,\lambda,\phi)$. In CMSSW:
+\begin{lstlisting}[frame=none,aboveskip=2pt,belowskip=2pt]
+track.covariance(i, j)   // i, j = reco::TrackBase::i_qoverp, i_lambda, i_phi  (0, 1, 2)
+// MiniAOD: const reco::Track& track = cand.pseudoTrack();  requires cand.hasTrackDetails()
+\end{lstlisting}
+\item \textbf{MC only: momentum correction.} The calibration changes each MC track momentum by a factor $f=p'/p$ (scale and smear). Apply it to $p_T$, and divide the $q/p$ row and column of the covariance by $f$. Proof: $(q/p)'=(q/p)/f$, so $\delta(q/p)'=\delta(q/p)/f$. This keeps the relative $q/p$ width and all correlation coefficients unchanged (checked in \texttt{scale\_check.cc}).
+\item \textbf{Data and MC: calibration term.} $C[q/p,q/p] \mathrel{+}= (\scal(p_T,\eta)\,|q/p|)^2$, with $p_T,\eta$ of the reconstructed (in MC: corrected) track.
+\item \textbf{Mass and $\sigma(m)$} from Eqs.~\eqref{eq:grad}--\eqref{eq:J}, using the same corrected momenta for $m$ and for $J$.
+\end{enumerate}
+
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}lll@{}}
+\toprule
+ & data & MC \\
+\midrule
+track momenta & unchanged & scaled and smeared by the calibration ($f$) \\
+covariance $q/p$ row/column & unchanged & divided by $f$ \\
+calibration term in covariance & added & added (same formula) \\
+\bottomrule
+\end{tabular}
+\caption{What is done to each sample.}
+\end{table}
+
+\subsection{Reference implementation and test}
+\texttt{SigmaMKKPi.h} (Appendix~\ref{app:code}) is header-only C++14 with no ROOT or CMSSW dependency. \texttt{test\_vectors.csv} holds 1000 toy candidates with all inputs and the expected $m$, $\sigma(m)$ without and with the calibration term, computed by the independent Python code in \texttt{toy.py}. \texttt{test\_sigma.cc} compares the two. The largest relative difference over all candidates and the three quantities is $@@CPP_DIFF@@$.
+
+\textbf{For your own implementation:} reproduce \texttt{test\_vectors.csv} to better than $10^{-9}$ before running on ntuples.
+
+\subsection{Worked example}
+One central toy candidate (all tracks $|\eta|<0.7$) with $\sigma(m)$ at the median of central candidates. $p$, $p_T$ in GeV; $\sigma_{q/p}$ is the relative $q/p$ width before ($r$) and after ($r+\mathrm{cal}$) the calibration term; $J$ in GeV$^2$ and GeV/rad; the last column is $J_iC_iJ_i^T$ with the calibration term.
+
+\begin{table}[H]\centering\scriptsize
+\setlength{\tabcolsep}{3.5pt}
+\begin{tabular}{@{}lrrrrrrrrrrr@{}}
+\toprule
+track & $q$ & $p$ & $p_T$ & $\eta$ & $\phi$ & $\sigma_{q/p}^{r}$ [$10^{-3}$] & $\sigma_{q/p}^{r+\mathrm{cal}}$ [$10^{-3}$] & $J_{q/p}$ & $J_\lambda$ & $J_\phi$ & $J C J^T$ [MeV$^2$] \\
+\midrule
+@@EX_ROWS@@
+\bottomrule
+\end{tabular}
+\end{table}
+$m=@@EX_M@@$\,MeV. $\sigma(m)=@@EX_SR@@$\,MeV with the reported covariance, $@@EX_SC@@$\,MeV with the calibration term ($\sigma^2=@@EX_SC2@@$\,MeV$^2$, the sum of the last column). The pion's term dominates, as in Sec.~\ref{sec:terms}.
+
+%=====================================================================
+\section{Tests on the real samples}\label{sec:tests}
+
+The toy validates the method. It cannot validate the CMS covariance or the calibration values, so the seven tests below must be run on the R(Ds) ntuples. Pass criteria are proposals. $N$ is the number of candidates in the test; the statistical precision of a core width is $@@PREC_COEFF@@/\sqrt N$.
+
+\begin{table}[H]\centering\small
+\begin{tabular}{@{}p{0.6cm}p{4.0cm}p{4.3cm}p{5.8cm}@{}}
+\toprule
+ & test & sample & pass criterion; toy reference \\
+\midrule
+T0a & track-level pulls, A1 & truth-matched signal MC, uncalibrated & (reco $-$ gen)$/\sigma_{\rm rep}$ for $q/p$, $\lambda$, $\phi$ of each track: core width 1 in bins of $(p_T,|\eta|)$ \\
+T0b & reported widths, A2 & data vs MC, same selection & $p\,\sigma_{q/p}$, $\sigma_\lambda$, $\sigma_\phi$ as reported, in bins of $(p_T,|\eta|)$: equal in data and MC \\
+T1 & Jacobian & any & Eq.~\eqref{eq:J} vs finite differences $<10^{-6}$; toy $@@JAC@@$ \\
+T2 & pull, reported covariance & truth-matched signal MC, uncalibrated & core width $1\pm @@PREC_COEFF@@/\sqrt N$, flat in $\sigma(m)$ deciles and in $|\eta|$; toy @@PULL_A@@ \\
+T3 & pull, with calibration term & truth-matched signal MC, calibrated & as T2; toy @@PULL_C@@ \\
+T4 & width vs prediction & data, $D_s$ peak fitted per $\sigma(m)$ decile & fitted width / mean $\sigma(m)$ consistent with 1 in every decile; toy Fig.~\ref{fig:scan}b \\
+T5 & population & data (sideband-subtracted) vs calibrated MC & $\sigma(m)$ decile fractions agree within statistics \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\paragraph{What each test isolates.} T0a tests A1 track by track and T0b tests A2; both are cheap and should be run first. T2 tests A1 at the level of the mass. T2 tests the CMS covariance alone: if it fails, the reported covariance does not describe the simulation, and the calibration term cannot fix that, because it only describes the data/MC difference. Such a failure needs its own correction of the covariance, which is outside this note. T3 tests that the calibration term matches the smearing applied to MC. T4 is the only test on data. In data the width must come from a fit of the $D_s$ peak with background (sideband subtraction or sPlot), not from truth residuals. T5 checks that the categories have the same meaning in data and MC.
+
+\paragraph{Where to run.} The ntuples are at PSI. \texttt{cli\_tests/sigma\_m\_tests.py} runs all seven tests from one configuration file that maps the branch names; \texttt{cli\_tests/CLAUDE\_INSTRUCTIONS.md} describes the procedure, including a dry run on fake ntuples with known answers. T2 and T3 are run both with the track momenta at their reference point and with momenta refitted at the $D_s$ vertex: tracks bend in the magnetic field between the two points, which changes the mass computed from reference-point momenta and is not in the covariance.
+
+%=====================================================================
+\section{Check yourself}
+Answer before reading the answers.
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item Data is never smeared. Why is the calibration term added to its covariance?
+\item Why can't $\sigma(m)$ use the random number $z$ of the MC smearing?
+\item Which track and which parameter dominate $\sigma(m)$ for $D_s\to\phi\pi$?
+\item T2 gives a pull width of 1.10 in uncalibrated MC. Does adding the calibration term fix it?
+\item In the toy, without the term, the pull width is @@B_DEC1@@ in the best-resolution decile but @@B_DEC10@@ in the worst. Why?
+\item An MC track is scaled by $f=1.002$. What happens to its relative $q/p$ width?
+\item Data and MC report the same covariance for the same track. Why is the data covariance then too small?
+\end{enumerate}
+
+\textbf{Answers.}
+\begin{enumerate}[leftmargin=*,itemsep=2pt]
+\item Its momenta already carry the true resolution, but its covariance reports only $\sigma_r$. Without the term the pull width is $\sigma_t(m)/\sigma_r(m)$: @@PULL_B@@ in the toy (Table~\ref{tab:pulls}).
+\item Data has no $z$. $\sigma(m)$ must be the same function of reconstructed quantities in both samples; a mismatch moves @@MIGR@@\% of candidates to another decile (Sec.~\ref{sec:calib}).
+\item The pion's $q/p$: @@F_PI_QP@@\% of $\sigma^2(m)$ on average; all $q/p$ terms @@F_QP@@\% (Fig.~\ref{fig:terms}a).
+\item No. The term describes the data/MC difference, and T2 has no data in it. The reported covariance itself does not describe MC and needs its own correction.
+\item In the worst deciles @@FWD_7@@--@@FWD_10@@\% of candidates have a forward pion, where the v3 term $a$ is 0, so $\scal\ll\sigma_r$. The best deciles are central, where $\scal$ is largest relative to $\sigma_r$.
+\item Unchanged. $q/p$ and its error both scale by $1/f$, which is why the $q/p$ row and column of the covariance are divided by $f$.
+\item Because the covariance comes from the detector model, not from the data. It is right for MC (A1), and data tracks are measured worse than MC by $\scal$ (the calibration). So in data it misses $\scal$ for $q/p$ (A2, A3).
+\end{enumerate}
+
+%=====================================================================
+\begin{thebibliography}{9}
+\bibitem{lista} L.~Lista, \emph{Probability and Statistics for Particle Physicists}, arXiv:1405.3402, Sec.~3.3.2 (error propagation with correlated variables).
+\bibitem{lhcb} LHCb Collaboration, \emph{Measurement of the phase difference between short- and long-distance amplitudes in the $B^+\to K^+\mu^+\mu^-$ decay}, Eur.\ Phys.\ J.\ C 77 (2017) 161, arXiv:1612.06764, Sec.~2 (track momenta in simulation smeared to match the data mass resolution).
+\bibitem{calib} R(Ds) analysis, \emph{Track momentum calibration ($D_s\to\phi\pi$), v3}, internal note, 26 October 2026: correction model $k'=k(1+A-\epsilon k+qM/k)(1+\sqrt{a^2+c^2/k^2}\,z)$, $k=1/p_T$, and fitted values.
+\end{thebibliography}
+
+\appendix
+\section{Files}\label{app:files}
+\begin{tabular}{@{}ll@{}}
+\texttt{toy.py} & toy study; produces every number and figure in this note \\
+\texttt{make\_tex.py}, \texttt{note\_template.tex} & fill this note from the toy output \\
+\texttt{SigmaMKKPi.h} & reference implementation (C++14, header-only) \\
+\texttt{test\_sigma.cc}, \texttt{test\_vectors.csv} & implementation test against the toy \\
+\texttt{scale\_check.cc} & check of the covariance rule under a momentum scale \\
+\texttt{cli\_tests/} & tests T0a--T5 on the ntuples, instructions, dry-run material \\
+\end{tabular}
+
+\section{Reference implementation}\label{app:code}
+\lstinputlisting[language=C++]{SigmaMKKPi.h}
+
+\end{document}

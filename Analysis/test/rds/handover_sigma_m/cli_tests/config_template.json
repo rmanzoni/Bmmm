@@ -1,0 +1,40 @@
+{
+  "_README": "Template for the real samples. Replace every <...>. Keys starting with _ are comments and are ignored.",
+  "_samples": "mc_uncal: truth-matched signal MC WITHOUT the momentum calibration. mc_cal: the same kind of MC WITH the calibration (scale + smear) applied to the track momenta. data: 2018 BParking data. selection: the analysis preselection on reconstructed quantities, a numpy expression over branch names. truth: the truth-matching expression (MC only). files: list of paths/URLs, glob patterns, or a .txt file with one path per line.",
+  "samples": {
+    "mc_uncal": {"files": ["<path or root:// URL, glob allowed>"], "tree": "<tree name>",
+                 "selection": "<analysis preselection, e.g. (charge_class == 0) & ...>",
+                 "truth": "<truth matching, e.g. is_signal == 1>", "max_candidates": 1000000},
+    "mc_cal":   {"files": ["<...>"], "tree": "<...>", "selection": "<same as mc_uncal>", "truth": "<same>",
+                 "t5_weight": null, "max_candidates": 1000000},
+    "data":     {"files": ["<...>"], "tree": "<...>", "selection": "<same, without truth>", "truth": "",
+                 "max_candidates": 1000000}
+  },
+  "tracks": ["<kaon 1 prefix>", "<kaon 2 prefix>", "<pion prefix>"],
+  "mass_hypotheses": {"<kaon 1 prefix>": 0.493677, "<kaon 2 prefix>": 0.493677, "<pion prefix>": 0.13957039},
+  "_branches": "Templates: {t} is replaced by each track prefix. pt/eta/phi/charge: the momenta used for the analysis m(KKpi) categories. cov: the 3x3 (q/p, lambda, phi) block of the track covariance (reco::Track::covariance(i,j), i,j in 0,1,2). gen: generator momentum of the matched particle. gen_vertex: production vertex of the matched gen particle (= Ds decay vertex). ref_point: point the track parameters refer to (normally the PV). vertex_momenta: daughter momenta refitted at the UNCONSTRAINED Ds vertex (null if not stored). calib_factor: per-track f = p'/p of the calibration (MC). analysis_mass: the m(KKpi) branch used for the categories. gen_flight_lxy: generator Ds transverse decay length from the PV. Set any optional entry to null if the branch does not exist.",
+  "branches": {
+    "pt": "<{t}_pt>", "eta": "<{t}_eta>", "phi": "<{t}_phi>", "charge": "<{t}_charge>",
+    "cov": {"qp_qp": "<...>", "qp_lam": "<...>", "qp_phi": "<...>", "lam_lam": "<...>", "lam_phi": "<...>",
+            "phi_phi": "<...>"},
+    "gen": {"pt": "<...>", "eta": "<...>", "phi": "<...>"},
+    "gen_vertex": {"x": "<... or set gen_vertex to null>", "y": "<...>"},
+    "ref_point": {"x": "<pv_x>", "y": "<pv_y>"},
+    "vertex_momenta": {"pt": "<... or set vertex_momenta to null>", "eta": "<...>", "phi": "<...>"},
+    "calib_factor": "<{t}_... or null>",
+    "analysis_mass": "<kkpi_mass or null>",
+    "gen_flight_lxy": "<... or null>"
+  },
+  "_vertex_unit_to_m": "CMS vertex coordinates are in cm: 0.01. Used for gen_vertex and ref_point.",
+  "vertex_unit_to_m": 0.01,
+  "_mc_cal_cov_is_of_uncorrected_track": "true if the stored covariance in mc_cal belongs to the track BEFORE the calibration factor f (the script then divides the q/p row and column by f). false if the ntuplizer already scaled it. Find out from the ntuplizer code.",
+  "mc_cal_cov_is_of_uncorrected_track": true,
+  "_calibration": "Hadron resolution terms of the calibration JSON actually used for mc_cal: sigma_p/p = sqrt(a(|eta|)^2 + (c pT)^2). Values below are v3; replace with the file in use.",
+  "calibration": {"eta_edges": [0.7, 1.2], "a": [0.0031305, 0.0032558, 0.0], "c": 0.00029326},
+  "bfield_tesla": 3.8,
+  "_t4": "Mass window must lie inside the ntuple window. Sidebands must avoid the D+ -> phi pi peak (1.869 GeV) and the localised excess at 2.010-2.022 GeV seen in data. The defaults below assume ntuples with m(KKpi) at least 1.895-2.060 GeV; for the old ntuples (m(Ds) +- 60 MeV) use window [1.910, 2.028], sidebands [[1.910, 1.930], [2.022, 2.028]] and say so in the report.",
+  "t4": {"window": [1.895, 2.060], "bin_width": 0.0005, "background_order": 2,
+         "signal_region": [1.935, 2.002], "sidebands": [[1.895, 1.925], [2.025, 2.060]]},
+  "lxy_edges": [0, 0.05, 0.1, 0.2, 0.4, 1.0],
+  "outdir": "<results folder>"
+}

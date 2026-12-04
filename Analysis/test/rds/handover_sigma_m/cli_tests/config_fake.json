@@ -1,0 +1,36 @@
+{
+  "_comment": "Config for the fake ntuples of make_fake_ntuples.py. Copy to config.json and edit for the real samples.",
+  "samples": {
+    "mc_uncal": {"files": ["FAKEDIR/mc_uncal.root"], "tree": "rds",
+                 "selection": "(kkpi_mass > 1.91) & (kkpi_mass < 2.028)", "truth": "is_signal == 1",
+                 "max_candidates": 3000000},
+    "mc_cal":   {"files": ["FAKEDIR/mc_cal.root"], "tree": "rds",
+                 "selection": "(kkpi_mass > 1.91) & (kkpi_mass < 2.028)", "truth": "is_signal == 1",
+                 "t5_weight": null, "max_candidates": 3000000},
+    "data":     {"files": ["FAKEDIR/data.root"], "tree": "rds",
+                 "selection": "(kkpi_mass > 1.91) & (kkpi_mass < 2.028)", "truth": "",
+                 "max_candidates": 3000000}
+  },
+  "tracks": ["k1", "k2", "pi"],
+  "mass_hypotheses": {"k1": 0.493677, "k2": 0.493677, "pi": 0.13957039},
+  "branches": {
+    "pt": "{t}_pt", "eta": "{t}_eta", "phi": "{t}_phi", "charge": "{t}_charge",
+    "cov": {"qp_qp": "{t}_cov_qoverp_qoverp", "qp_lam": "{t}_cov_qoverp_lambda", "qp_phi": "{t}_cov_qoverp_phi",
+            "lam_lam": "{t}_cov_lambda_lambda", "lam_phi": "{t}_cov_lambda_phi", "phi_phi": "{t}_cov_phi_phi"},
+    "gen": {"pt": "{t}_gen_pt", "eta": "{t}_gen_eta", "phi": "{t}_gen_phi"},
+    "gen_vertex": {"x": "{t}_gen_vx", "y": "{t}_gen_vy"},
+    "ref_point": {"x": "pv_x", "y": "pv_y"},
+    "vertex_momenta": {"pt": "{t}_rf_pt", "eta": "{t}_rf_eta", "phi": "{t}_rf_phi"},
+    "calib_factor": "{t}_calib_f",
+    "analysis_mass": "kkpi_mass",
+    "gen_flight_lxy": "gen_ds_lxy"
+  },
+  "vertex_unit_to_m": 0.01,
+  "mc_cal_cov_is_of_uncorrected_track": true,
+  "calibration": {"eta_edges": [0.7, 1.2], "a": [0.0031305, 0.0032558, 0.0], "c": 0.00029326},
+  "bfield_tesla": 3.8,
+  "t4": {"window": [1.91, 2.028], "nbins": 59, "background_order": 2,
+         "signal_region": [1.945, 1.992], "sidebands": [[1.91, 1.93], [2.007, 2.028]]},
+  "lxy_edges": [0, 0.05, 0.1, 0.2, 0.4, 1.0],
+  "outdir": "OUTDIR"
+}
