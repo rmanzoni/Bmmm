@@ -84,6 +84,7 @@ def main():
     ap.add_argument('--veto-lc', action='store_true', help='apply the Lambda_c reflection veto (pass_veto_lc)')
     ap.add_argument('--swave', default='', help='S-wave fit json: weight signal + Hb MC (swave_weight.py)')
     ap.add_argument('--dalitz', default='', help='SVS->Dalitz map json: weight signal + Hb MC (dalitz_weight.py)')
+    ap.add_argument('--trigsf', default='', help='trigger SF json[:map]: weight signal + Hb MC (trigsf_weight.py)')
     ap.add_argument('--bkin', default='', help='b-kinematics json: weight signal + Hb MC in gen B pT (bkin_weight.py)')
     a = ap.parse_args()
 
@@ -120,6 +121,12 @@ def main():
         for c in BK.GEN_IN:
             if c not in MC_COLS:
                 MC_COLS.append(c)
+    if a.trigsf:
+        import trigsf_weight as TS
+        TSP = TS.load(a.trigsf)
+        for c in TSP['keys']:
+            if c not in MC_COLS:
+                MC_COLS.append(c)
     global VETO_LC
     VETO_LC = a.veto_lc
     win = a.fit_range
@@ -149,6 +156,13 @@ def main():
             w0 = _sw0(arr, mk)
             wb = BK.weights({k: arr[k][mk] for k in BK.GEN_IN}, BKP)
             return wb if w0 is None else w0 * wb
+    if a.trigsf:
+        _sw1 = sw
+
+        def sw(arr, mk):
+            w0 = _sw1(arr, mk)
+            wt = TS.weights({k: arr[k][mk] for k in TSP['keys']}, TSP)
+            return wt if w0 is None else w0 * wt
     rest = H(s['kkpi_mass'][sig_mask], sw(s, sig_mask))
     hb = np.zeros_like(rest)
     if use_hb:
@@ -172,7 +186,7 @@ def main():
     chi2 = float(np.sum((data - pred) ** 2 / np.clip(pred, 1, None)))
     frac_comb = s_comb * comb.sum() / pred.sum()
     res = {'s_mc': s_mc, 's_mc_err': m.errors['s_mc'], 's_comb': s_comb, 's_comb_err': m.errors['s_comb'],
-           'lambda_hb': lam, 'use_hb': use_hb, 'fit_range': [lo, hi], 'bins': a.bins, 'region': a.region, 'veto': a.veto, 'veto_lc': a.veto_lc, 'signflip': a.signflip, 'swave': a.swave, 'dalitz': a.dalitz, 'bkin': a.bkin,
+           'lambda_hb': lam, 'use_hb': use_hb, 'fit_range': [lo, hi], 'bins': a.bins, 'region': a.region, 'veto': a.veto, 'veto_lc': a.veto_lc, 'signflip': a.signflip, 'swave': a.swave, 'dalitz': a.dalitz, 'bkin': a.bkin, 'trigsf': a.trigsf,
            'n_data': float(data.sum()), 'n_comb_raw': float(comb.sum()), 'n_sig_raw': float(rest.sum()),
            'n_hb_weighted': float(hb.sum()), 'comb_fraction': frac_comb, 'chi2': chi2, 'ndf': a.bins - 2,
            'valid': bool(m.valid), 'skims': os.path.abspath(a.skims),

@@ -135,6 +135,12 @@ if os.environ.get("RDS_NPVW", ""):
     import npv_weight as _NW
     _mc_wf = dict(_mc_wf, npv=_NW.weight_factor(os.environ["RDS_NPVW"].replace("{region}", REGION)))
 
+# muon trigger scale factors on the MC (signal, Hb): RDS_TRIGSF=<json>[:<map>] (trigsf_weight.py; 4 Dec 2026,
+# HLT_Mu7_IP4 2018D map). Use with a norm json from norm_fit.py --trigsf (same spec). Off by default.
+if os.environ.get("RDS_TRIGSF", ""):
+    import trigsf_weight as _TS
+    _mc_wf = dict(_mc_wf, trigsf=_TS.weight_factor(os.environ["RDS_TRIGSF"]))
+
 samples = [
     Sample("comb", files("data"), label="Comb. + fakes" + (" (sign-flip w.)" if SIGNFLIP else ""),
            color="#bdbdbd", scale=S_COMB, weight_factors=_comb_wf,
