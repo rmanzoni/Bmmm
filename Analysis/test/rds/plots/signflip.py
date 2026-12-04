@@ -15,8 +15,8 @@ Ds window (assumption: the comb. kinematics do not depend on m(KKpi) inside
 
 Sidebands: 35 < |m(KKpi) - m(Ds)| < 60 MeV. No D+ veto. The Ds tails in the
 right-sign sidebands are NOT subtracted (MC signal + Hb: ~1-2% of the
-right-sign sidebands before any BDT cut); to be added (negative MC weights)
-if the closure shows it matters.
+right-sign sidebands before any BDT cut); v3i (4 Dec 2026): --sub-mc adds them
+to the RS class with negative stack weights (see mc_subtraction).
 
 k-folding as bdt.py: fold = event % K; every candidate is weighted by the
 model that did not see its event.
@@ -53,6 +53,7 @@ FEATURES = list(B.FEATURES) + ['mass']
 REFL_SC = {'refl_sc_as_pi': ['k1_charge', 'pi_charge', 'refl_k1_as_pi', 'refl_k2_as_pi'],
            'refl_sc_as_p': ['k1_charge', 'pi_charge', 'refl_k1_as_p', 'refl_k2_as_p']}
 MAX_PER_CLASS = 2000000
+MAX_MC = 1000000                 # v3i: per MC sample in the subtraction
 W_MAX = 20.
 PARAMS = {'objective': 'binary:logistic', 'eval_metric': 'logloss', 'eta': 0.05,
           'tree_method': 'hist', 'max_depth': 6, 'min_child_weight': 200, 'subsample': 0.8,
@@ -106,12 +107,15 @@ def add_derived(arr, features):
 
 def _read_one(args):
     import uproot
-    f, cols, veto, which, keep, bmax, vlc = args
+    f, cols, veto, which, keep, bmax, vlc = args[:7]
+    gen = args[7] if len(args) > 7 else None       # v3i: MC file, keep RS candidates with gen_cand in [lo, hi]
     with uproot.open(f) as fi:
         if 'tree' not in fi:
             return None
-        a = fi['tree'].arrays(cols, library='np')
+        a = fi['tree'].arrays(cols + (['gen_cand'] if gen else []), library='np')
     m = sideband(a, which) & (a['charge_class'] <= 1)
+    if gen:
+        m &= (a['charge_class'] == 0) & (a['gen_cand'] >= gen[0]) & (a['gen_cand'] <= gen[1])
     if veto:
         m &= a['pass_veto_dp'] > 0
     if vlc:                                        # Lambda_c reflection veto (2 Dec 2026)
@@ -119,7 +123,7 @@ def _read_one(args):
     if bmax < 1:                                   # v3d: train in the selected region only (skim bdt_score5 < bmax)
         m &= a['bdt_score5'] < bmax
     n = {'RS': int((m & (a['charge_class'] == 0)).sum()), 'WS': int((m & (a['charge_class'] == 1)).sum())}
-    if keep < 1:                                   # random subsample (memory); full counts are returned for the prior
+    if keep < 1 and not gen:                       # random subsample (memory); full counts are returned for the prior
         m &= np.random.default_rng(__import__("zlib").crc32(f.encode())).random(len(m)) < keep
     o = {k: v[m] for k, v in a.items()}
     o['_n'] = n
@@ -139,7 +143,7 @@ def prepare(a):
     d = {k: np.concatenate([x[k] for x in parts]) for k in cols}
     d = add_derived(d, feats)
     y_all = (d['charge_class'] == 0).astype(np.int8)          # 1 = right sign
-    X, y, ev, counts = [], [], [], {}
+    X, y, ev, sw, counts = [], [], [], [], {}
     for c in (0, 1):
         m = np.flatnonzero(y_all == c)
         counts['RS' if c else 'WS'] = full['RS' if c else 'WS']
@@ -148,16 +152,73 @@ def prepare(a):
         X.append(np.stack([d[f][m] for f in feats], 1).astype(np.float32))
         y.append(np.full(len(m), c, np.int8))
         ev.append(d['event'][m].astype(np.int64))
-    X, y, ev = np.concatenate(X), np.concatenate(y), np.concatenate(ev)
+        sw.append(np.ones(len(m), np.float32))
+    n_rs_used = len(y[1])
+    mc = {}
+    if a.sub_mc:                                   # v3i: RS target = RS data - signal-like MC (negative weights)
+        Xm, evm, wm, mc = mc_subtraction(a, feats, cols, n_rs_used / max(full['RS'], 1))
+        X.append(Xm); y.append(np.ones(len(wm), np.int8)); ev.append(evm); sw.append(-wm.astype(np.float32))
+    X, y, ev, sw = np.concatenate(X), np.concatenate(y), np.concatenate(ev), np.concatenate(sw)
     os.makedirs(a.work, exist_ok=True)
-    np.savez(os.path.join(a.work, 'train.npz'), X=X, y=y, ev=ev)
+    np.savez(os.path.join(a.work, 'train.npz'), X=X, y=y, ev=ev, w=sw)
     # prior: the classifier sees n_RS : n_WS (after the caps); w is rescaled so
-    # that sum(w) over the wrong-sign sidebands = N_RS(sidebands) (full counts)
-    json.dump({'counts_sidebands': counts, 'used': {'RS': int((y == 1).sum()), 'WS': int((y == 0).sum())},
+    # that sum(w) over the wrong-sign sidebands = N_RS(sidebands) (full counts).
+    # v3i: RS counts net of the subtracted MC (sum of the MC weights, full and as used)
+    used = {'RS': float(sw[y == 1].sum()), 'WS': int((y == 0).sum())}
+    if mc:
+        counts = dict(counts, RS=counts['RS'] - mc['sum_w_full'])
+    json.dump({'counts_sidebands': counts, 'used': used, 'mc_subtraction': mc,
                'features': feats, 'params': PARAMS, 'K': K, 'skims': os.path.abspath(a.skims),
                'veto_dp': bool(a.veto_dp), 'sb': a.sb, 'bdt_max': a.bdt_max, 'veto_lc': bool(a.veto_lc)},
               open(os.path.join(a.work, 'prepare.json'), 'w'), indent=1)
-    print(counts)
+    print(counts, used, mc)
+
+
+def mc_subtraction(a, feats, cols, frac):
+    '''v3i (4 Dec 2026): the RS sidebands contain signal-like decays (signal + Hb MC: 2.8% at BDT5 < 0.1, 8.2% at < 0.01);
+    a template trained on all RS learns them and the stack adds the MC again (double counting, s_comb ~ 1 - f_MC).
+    Returns the MC candidates in the same training selection with their STACK weight (samples_rds.py): s_mc (x lambda_Hb for
+    Hb) x the MC weight factors (--mc-dalitz, --mc-bkin, --mc-npvw), times frac = used/full RS (RS subsampling).'''
+    from skimio import skim_files
+    from multiprocessing import Pool
+    norm = json.load(open(a.sub_mc))
+    wfs = []
+    if a.mc_dalitz:
+        import dalitz_weight as DW
+        wfs.append(DW.weight_factor(a.mc_dalitz))
+    if a.mc_bkin:
+        import bkin_weight as BK
+        wfs.append(BK.weight_factor(a.mc_bkin))
+    if a.mc_npvw:
+        import npv_weight as NW
+        wfs.append(NW.weight_factor(a.mc_npvw))
+    wcols = [c for wf in wfs for c in wf.inputs]
+    allc = list(dict.fromkeys(cols + wcols))
+    Xs, evs, ws, info = [], [], [], {'norm': os.path.abspath(a.sub_mc), 'dalitz': a.mc_dalitz, 'bkin': a.mc_bkin,
+                                     'npvw': a.mc_npvw, 'frac_rs_used': frac}
+    for sample, gen, scale in (('signal', (0, 3), norm['s_mc']), ('hb', (10, 15), norm['s_mc'] * (norm.get('lambda_hb') or 1.))):
+        with Pool(a.nproc) as p:
+            parts = [x for x in p.imap(_read_one, [(f, allc, a.veto_dp, a.sb, 1., a.bdt_max, a.veto_lc, gen)
+                                                   for f in skim_files(a.skims, sample)], chunksize=2) if x is not None]
+        dd = {k: np.concatenate([x[k] for x in parts]) for k in allc}
+        w = np.full(len(dd['event']), scale)
+        for wf in wfs:
+            f = np.asarray(wf.nominal(dd), np.float64)
+            assert np.all(np.isfinite(f)), 'non-finite MC weight factor'
+            w = w * f
+        info[sample] = {'n': int(len(w)), 'sum_w_full': float(w.sum())}
+        if len(w) > MAX_MC:                        # random subsample, weights rescaled (sum preserved on average)
+            k = np.random.default_rng(778).choice(len(w), MAX_MC, replace=False)
+            dd = {c: v[k] for c, v in dd.items()}
+            w = w[k] * (info[sample]['n'] / MAX_MC)
+        dd = add_derived(dd, feats)
+        Xs.append(np.stack([dd[f] for f in feats], 1).astype(np.float32))
+        evs.append(dd['event'].astype(np.int64))
+        ws.append(w * frac)
+        info[sample]['n_used'] = int(len(w))
+        print('MC subtraction %s: %s' % (sample, info[sample]), flush=True)
+    info['sum_w_full'] = sum(info[s]['sum_w_full'] for s in ('signal', 'hb'))
+    return np.concatenate(Xs), np.concatenate(evs), np.concatenate(ws), info
 
 
 def train(a):
@@ -168,8 +229,9 @@ def train(a):
     rng = np.random.default_rng(2000 + a.fold)
     va = rng.random(len(idx)) < VAL_FRACTION
     tr, vl = idx[~va], idx[va]
-    dtr = xgb.DMatrix(z['X'][tr], z['y'][tr], feature_names=feats)
-    dvl = xgb.DMatrix(z['X'][vl], z['y'][vl], feature_names=feats)
+    sw = z['w'] if 'w' in z.files else np.ones(len(z['y']), np.float32)   # v3i: negative-weight MC in the RS class
+    dtr = xgb.DMatrix(z['X'][tr], z['y'][tr], weight=sw[tr], feature_names=feats)
+    dvl = xgb.DMatrix(z['X'][vl], z['y'][vl], weight=sw[vl], feature_names=feats)
     hist = {}
     bst = xgb.train(dict(PARAMS, nthread=a.nthread, seed=a.fold), dtr, NUM_ROUNDS,
                     evals=[(dtr, 'train'), (dvl, 'val')], early_stopping_rounds=EARLY_STOP,
@@ -375,6 +437,10 @@ def main():
     ap.add_argument('--veto-lc', action='store_true', help='train with the Lambda_c reflection veto (2 Dec 2026)')
     ap.add_argument('--sb', default='both', help="training sideband(s): both, low, high or signed MeV intervals '-180:-120,60:180'")
     ap.add_argument('--bdt-max', type=float, default=1., help='prepare: train only on sideband candidates with skim bdt_score5 < this (v3d)')
+    ap.add_argument('--sub-mc', default='', help='v3i: norm json (s_mc, lambda_hb): subtract the signal + Hb MC from the RS target')
+    ap.add_argument('--mc-dalitz', default='', help='v3i: Dalitz map json for the subtracted MC (as RDS_DALITZ)')
+    ap.add_argument('--mc-bkin', default='', help='v3i: b-kinematics json for the subtracted MC (as RDS_BKIN)')
+    ap.add_argument('--mc-npvw', default='', help='v3i: nPV weight json for the subtracted MC (as RDS_NPVW)')
     ap.add_argument('--sb-eval', default='both', help='closure sideband(s), same syntax as --sb')
     a = ap.parse_args()
     {'prepare': prepare, 'train': train, 'submit': submit, 'closure': closure}[a.cmd](a)
