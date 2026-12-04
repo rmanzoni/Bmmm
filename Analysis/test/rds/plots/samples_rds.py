@@ -140,6 +140,11 @@ if os.environ.get("RDS_NPVW", ""):
 if os.environ.get("RDS_TRIGSF", ""):
     import trigsf_weight as _TS
     _mc_wf = dict(_mc_wf, trigsf=_TS.weight_factor(os.environ["RDS_TRIGSF"]))
+# muon medium-ID scale factors on the MC (signal, Hb): RDS_MUIDSF=<dir>[:nominal|systup|systdown] or "1" for the default
+# payload (muid_weight.py; Muon POG UL2018, JPsi < 30 GeV, Z above). Use with norm_fit.py --muidsf. Off by default.
+if os.environ.get("RDS_MUIDSF", ""):
+    import muid_weight as _MI
+    _mc_wf = dict(_mc_wf, muidsf=_MI.weight_factor("" if os.environ["RDS_MUIDSF"] == "1" else os.environ["RDS_MUIDSF"]))
 
 samples = [
     Sample("comb", files("data"), label="Comb. + fakes" + (" (sign-flip w.)" if SIGNFLIP else ""),
