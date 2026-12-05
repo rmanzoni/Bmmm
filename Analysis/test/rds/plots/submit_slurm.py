@@ -31,6 +31,7 @@ Layout of a submission
 import argparse
 import datetime
 import json
+import re
 import os
 import shlex
 import shutil
@@ -452,6 +453,13 @@ def resubmit(rundir, dry_run):
             ["squeue", "-h", "-u", os.environ.get("USER", ""), "-o", "%j %i",
              "-n", "cmsplot_%s,cmsplot_%s_merge" % (sl["label"], sl["label"])],
             stderr=subprocess.DEVNULL).decode().split()
+        # the job name is shared by every run with the same --label (other templates, other rounds):
+        # keep only the jobs this run submitted, as recorded in its sbatch_history.txt
+        hist = os.path.join(slurmdir, "sbatch_history.txt")
+        if os.path.isfile(hist):
+            mine = set(re.findall(r"-> job (\d+)", open(hist).read()))
+            pairs = list(zip(live[0::2], live[1::2]))
+            live = [x for j, i in pairs if i.split("_")[0] in mine for x in (j, i)]
     except Exception:
         live = None
         print("  ! squeue unavailable: make sure no job of this run is queued")
