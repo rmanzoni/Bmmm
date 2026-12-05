@@ -281,9 +281,10 @@ def _iterate_resumable(path, tree, read_list, step_size, retries=3):
 
     R(Ds) copy (5 Dec 2026): with slow per-chunk work (sign-flip weights of a
     1.2M-row data skim) dCache closed the handle between two vector reads
-    ("ValueError: I/O operation on closed file"), always on the same tasks."""
+    ("ValueError: I/O operation on closed file"), always on the same tasks.
+    Gives up only after ``retries`` failures in a row without new rows."""
     import uproot
-    done, failures = 0, 0
+    done, failures, last = 0, 0, -1
     while True:
         fh = uproot.open(path, **_open_options(path))
         try:
@@ -294,7 +295,10 @@ def _iterate_resumable(path, tree, read_list, step_size, retries=3):
                 done += n
             return
         except (ValueError, OSError) as e:
-            failures += 1
+            # the handle dies again after each long idle gap (one chunk read per reopen, 5 Dec 2026):
+            # count only failures without progress
+            failures = 1 if done > last else failures + 1
+            last = done
             if failures > retries or not path.startswith("root://"):
                 raise
             print("  [read] %s: %s after %d rows; reopening (%d/%d)"
