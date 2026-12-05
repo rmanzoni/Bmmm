@@ -46,6 +46,10 @@ SAMPLES = {
 QCD_BINS = ['15to20', '20to30', '30to50', '50to80', '80to120', '120to170', '170to300', '300to470']
 for _b in QCD_BINS:
     SAMPLES['qcd_' + _b] = ('rds_qcd_pt%s_mupt5_ul18_free_02dec26' % _b, 'qcd', 6)
+# QCD 04dec26 (CRAB, a8985ae gen matching, 5 Dec 2026): --qcd-prod 04dec26 (skims qcd_v2). One merged
+# rds_ntuple_<job>.root per CRAB job (3 MiniAOD files, vs 2 per SLURM chunk) -> 4 files per task.
+QCD_04DEC26 = {'qcd_' + _b: ('rds_qcd_mupt5_ul18_free_04dec26/QCD_Pt-%sTo%s_MuEnrichedPt5_TuneCP5_13TeV-pythia8' % tuple(_b.split('to')),
+                             'qcd', 4) for _b in QCD_BINS}
 
 JOB = '''#!/bin/bash
 #SBATCH --job-name=rdsskim_{version}_{sample}
@@ -88,7 +92,11 @@ def main():
     ap.add_argument('--samples', nargs='+', default=list(SAMPLES))
     ap.add_argument('--resubmit', action='store_true')
     ap.add_argument('--dry-run', action='store_true')
+    ap.add_argument('--qcd-prod', choices=('02dec26', '04dec26'), default='02dec26',
+                    help='QCD production for the qcd_* samples (02dec26: SLURM rds_chunk*, 04dec26: CRAB rds_ntuple_*)')
     a = ap.parse_args()
+    if a.qcd_prod == '04dec26':
+        SAMPLES.update(QCD_04DEC26)
 
     vdir = os.path.join(a.base, a.version)
     man_path = os.path.join(vdir, 'manifest.json')
@@ -103,7 +111,7 @@ def main():
             continue
         if a.resubmit:
             sys.exit('no manifest for %s in %s' % (s, a.version))
-        files = sorted(set(glob.glob(os.path.join(PNFS, SAMPLES[s][0], '**', 'rds_chunk*.root' if SAMPLES[s][1] == 'qcd' else 'rds_ntuple_*.root'),
+        files = sorted(set(glob.glob(os.path.join(PNFS, SAMPLES[s][0], '**', 'rds_chunk*.root' if (SAMPLES[s][1] == 'qcd' and a.qcd_prod == '02dec26') else 'rds_ntuple_*.root'),
                                      recursive=True)))
         man['samples'][s] = {'created': datetime.datetime.now().isoformat(timespec='seconds'),
                              'files': files, 'bytes': sum(os.path.getsize(f) for f in files)}
