@@ -275,6 +275,37 @@ def _open_options(path):
     return {}
 
 
+def _iterate_resumable(path, tree, read_list, step_size, retries=3):
+    """TTree.iterate over ``path`` that reopens the file and resumes after the
+    last complete chunk when the XRootD handle dies mid-file.
+
+    R(Ds) copy (5 Dec 2026): with slow per-chunk work (sign-flip weights of a
+    1.2M-row data skim) dCache closed the handle between two vector reads
+    ("ValueError: I/O operation on closed file"), always on the same tasks."""
+    import uproot
+    done, failures = 0, 0
+    while True:
+        fh = uproot.open(path, **_open_options(path))
+        try:
+            for chunk in fh[tree].iterate(expressions=read_list, library="np",
+                                          step_size=step_size, entry_start=done):
+                n = len(next(iter(chunk.values()))) if len(chunk) else 0
+                yield chunk
+                done += n
+            return
+        except (ValueError, OSError) as e:
+            failures += 1
+            if failures > retries or not path.startswith("root://"):
+                raise
+            print("  [read] %s: %s after %d rows; reopening (%d/%d)"
+                  % (path.rsplit("/", 1)[-1], e.__class__.__name__, done, failures, retries), flush=True)
+        finally:
+            try:
+                fh.close()
+            except Exception:
+                pass
+
+
 def _is_flat_scalar(branch):
     """True for a branch uproot reads as a flat 1D numeric numpy array.
 
@@ -440,9 +471,7 @@ def _read_file(path, tree, members, max_events=-1, step_size="150 MB",
     read_total = 0
     # R(Ds) copy: open + TTree.iterate rather than uproot.iterate(path), which
     # globs the path through fsspec (needs fsspec-xrootd for root://)
-    fh = uproot.open(path, **_open_options(path))
-    for chunk in fh[tree].iterate(expressions=read_list,
-                                  library="np", step_size=step_size):
+    for chunk in _iterate_resumable(path, tree, read_list, step_size):
         chunk = _to_dict(chunk)
         # read_list holds flat scalars only (_numeric_branches), so there is
         # nothing to filter here any more -- but never let a surprise through
