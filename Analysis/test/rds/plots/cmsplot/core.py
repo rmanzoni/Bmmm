@@ -518,7 +518,6 @@ def _read_file(path, tree, members, max_events=-1, step_size="150 MB",
         del chunk
         if 0 < max_events <= read_total:
             break
-    fh.close()
     dt = time.perf_counter() - t0
     kept = ", ".join("%s %d" % (n, sum(len(next(iter(c.values()))) for c in ch))
                      for n, ch in survivors.items())
